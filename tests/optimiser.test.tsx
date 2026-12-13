@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const BAND = {
   plugin: 'optimiser',
@@ -105,42 +105,95 @@ test('le bouton active et désactive, sur chaque surface', async ($, on) => {
   }
 })
 
-test('Relayer est à droite d’Optimiser et résume la discussion', async ($, on) => {
-  const compacts: (string | undefined)[] = []
+const SUMMARY = '# Résumé de la conversation\n\n## Objectif de l’utilisateur\nUn mod Relayer qui marche.'
+
+// Le « moteur » simulé du relais : état de la session, fork, fichier, /clear, envoi.
+const fakeRelay = (on: any, opts: { status?: 'busy' | 'idle'; clearFails?: boolean } = {}) => {
+  const log = { forks: 0, files: [] as string[], cleared: 0, submitted: [] as string[], loads: 0 }
+  const clock = mock.clock(on)
+  ;(log as any).clock = clock
   on('ui.toast', () => ({ value: undefined }))
-  on('session.compact', (_, e) => {
-    compacts.push(e.instructions)
-    return { messages: [{ role: 'user', text: 'Résumé', toolUses: [] }] as any, tokensBefore: 420_000, tokensAfter: 12_000 }
+  on('session.info', () => ({ value: { state: { status: opts.status ?? 'idle' } } }))
+  on('model.fork', () => {
+    log.forks += 1
+    return { value: { isAnswered: true, text: SUMMARY, usage } }
   })
+  on('fs.write', (_: unknown, e: any) => {
+    log.files.push(`${e.path}::${e.text}`)
+    return { value: { version: 1 } }
+  })
+  on('command.run', (_: unknown, e: any) => {
+    if (e.command !== 'clear') return { text: '' }
+    if (opts.clearFails) throw new Error('clear indisponible')
+    log.cleared += 1
+    return { text: '' }
+  })
+  on('session.load', () => {
+    log.loads += 1
+    return { skip: 'hors du terminal' }
+  })
+  on('prompt.submit', (_: unknown, e: any) => {
+    log.submitted.push(e.text)
+    return { text: e.text }
+  })
+  return log
+}
+
+test('Relayer est à droite d’Optimiser, cliquable au repos, et fait tout le relais', async ($, on) => {
+  const log = fakeRelay(on)
   for (const surface of ['terminal', 'desktop'] as const) {
-    compacts.length = 0
-    const ui = await $.ui.mount({ ...BAND, surface })
+    const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, isWorking: true } })
     const buttons = await ui.findAll({ type: 'Button' })
     expect(buttons.map((b: any) => b.key)).toEqual(['optimiser', 'relayer'])
+    // isWorking figé à true dans le dessin : le clic doit quand même marcher (état lu en direct).
     await ui.press({ key: 'relayer' })
-    expect(compacts.length).toBe(1)
-    expect(compacts[0]).toContain('repartir de zéro')
-    expect((await ui.find({ type: 'Text', text: /Relayé/ }))?.text).toContain('420k → 12k')
     await ui.unmount()
     await $.prompt.submit({ text: 'ok', wait: false, origin: { kind: 'composer' } } as any).catch(() => undefined)
   }
+  expect(log.forks).toBe(2)
+  expect(log.cleared).toBe(2)
+  expect(log.files.length).toBe(2)
+  expect(log.files[0]).toMatch(/relais\/relais-\d{8}-\d{6}\.md::# Résumé de la conversation/)
+  const relayed = log.submitted.filter(t => t.startsWith('# Relais de conversation'))
+  expect(relayed.length).toBe(2)
+  expect(relayed[0]).toContain(SUMMARY)
+  expect(relayed[0]).toContain('relais/relais-')
 })
 
-test('relais automatique au-delà de 400k tokens, pas en dessous', async ($, on) => {
-  let compacts = 0
+test('pendant une vraie réponse, Relayer ne vide rien', async ($, on) => {
+  const log = fakeRelay(on, { status: 'busy' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'relayer' })
+  expect(log.forks).toBe(0)
+  expect(log.cleared).toBe(0)
+  await ui.unmount()
+})
+
+test('si la conversation ne peut pas être vidée, l’erreur réelle est affichée', async ($, on) => {
+  const log = fakeRelay(on, { clearFails: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'relayer' })
+  expect(log.loads).toBe(1)
+  const text = (await ui.find({ type: 'Text', text: /Relais impossible/ }))?.text ?? ''
+  expect(text).toContain('hors du terminal')
+  expect(text).not.toContain('pendant une réponse')
+  expect(log.submitted.length).toBe(0)
+  await ui.unmount()
+})
+
+test('relais automatique à 400k tokens, pas en dessous', async ($, on) => {
+  const log = fakeRelay(on)
   let tokens = 120_000
-  on('ui.toast', () => ({ value: undefined }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens, window: 1_000_000 }, rateLimits: [] } }))
-  on('session.compact', () => {
-    compacts += 1
-    return { messages: [{ role: 'user', text: 'Résumé', toolUses: [] }] as any, tokensBefore: tokens, tokensAfter: 10_000 }
-  })
-  on('session.state', (_, e) => e as any)
+  on('session.state', (_: unknown, e: any) => e)
 
   await $.session.state({ status: 'idle' } as any)
-  expect(compacts).toBe(0)
+  await (log as any).clock.advance(10)
+  expect(log.forks).toBe(0)
 
-  tokens = 410_000
+  tokens = 400_000
   await $.session.state({ status: 'idle' } as any)
-  expect(compacts).toBe(1)
+  await (log as any).clock.advance(10)
+  expect(log.forks).toBe(1)
+  expect(log.cleared).toBe(1)
 })

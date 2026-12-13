@@ -13,6 +13,8 @@ export type Relay = {
   phase: 'repos' | 'resume' | 'pret' | 'erreur'
   note: string
   progress: number
+  /** Début du relais en cours (ms), pour ne pas rester bloqué. */
+  startedAt: number
 }
 
 declare module 'claude-code' {

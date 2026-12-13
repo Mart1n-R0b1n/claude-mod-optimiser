@@ -19,11 +19,16 @@ Ne sont pas optimisés : les messages de moins de 20 caractères, les commandes 
 
 ## Relayer
 
-Ce bouton remplace l'historique de la discussion par un résumé IA, sans confirmation. Le résumé garde l'objectif, les décisions prises, l'état du travail, ce qui reste à faire, et les erreurs avec leurs solutions. On repart ainsi de zéro dans la même discussion.
+Un clic sur ce bouton, quand aucune réponse n'est en cours, enchaîne ces étapes :
 
-- Le relais se lance aussi **tout seul** quand le contexte dépasse **400 000 tokens**, une fois que Claude a fini de répondre.
+1. **Résumé .md par l'IA** : objectif, préférences, décisions prises, état du travail, ce qui reste à faire, problèmes rencontrés et leurs solutions.
+2. **Fichier .md** : le résumé est enregistré dans `relais/relais-AAAAMMJJ-HHMMSS.md`, dans le dossier de travail.
+3. **Conversation vidée** : la même conversation est vidée (`/clear`), puis le résumé .md y est renvoyé comme seul et premier message.
+
+- Le relais se lance aussi **tout seul** dès que le contexte atteint **400 000 tokens**, une fois que Claude a fini de répondre.
 - La commande équivalente est `/relayer`.
 - Dans le terminal, les raccourcis sont `o` pour Optimiser et `r` pour Relayer.
+- Si une étape échoue, la vraie cause est affichée, et le résumé reste dans le fichier .md.
 
 Les deux boutons font des appels au modèle (Sonnet), qui comptent dans le coût de la session.
 

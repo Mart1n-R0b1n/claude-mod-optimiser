@@ -24,12 +24,19 @@ const MIN_CHARS = 20
 
 // Relayer : résumé IA qui remplace l'historique, dans la même discussion.
 const RELAY_AT_TOKENS = 400_000
-const IDLE_RELAY: Relay = { phase: 'repos', note: '', progress: 0 }
-const relay = atom({ plugin: 'optimiser', key: 'relay' } as const, IDLE_RELAY, { shape: 'relay-1' })
-const RELAY_INSTRUCTIONS = `Résume la discussion pour repartir de zéro sans rien perdre d'important.
-Garde : l'objectif de l'utilisateur et ses préférences, les décisions prises, l'état actuel du travail (fichiers, chemins, commandes, versions), ce qui reste à faire, les erreurs rencontrées et leurs solutions.
+const IDLE_RELAY: Relay = { phase: 'repos', note: '', progress: 0, startedAt: 0 }
+const relay = atom({ plugin: 'optimiser', key: 'relay' } as const, IDLE_RELAY, { shape: 'relay-2' })
+const RELAY_INSTRUCTIONS = `Rédige, en Markdown, le résumé de toute la conversation ci-dessus pour la reprendre de zéro dans une conversation vide, sans rien perdre d'important.
+Réponds directement avec le document, sans outil et sans préambule, avec ces sections (omets celles qui sont vides) :
+# Résumé de la conversation
+## Objectif de l'utilisateur
+## Préférences et contraintes
+## Décisions prises
+## État actuel du travail (fichiers, chemins, commandes, versions, URL)
+## Ce qui reste à faire
+## Problèmes rencontrés et solutions
 Laisse de côté les échanges sans suite, les essais abandonnés et les sorties d'outils déjà exploitées.
-Écris le résumé dans la langue de l'utilisateur.`
+Écris dans la langue de l'utilisateur.`
 
 const isBusy = (phase: Phase) =>
   phase === 'analyse' || phase === 'questions' || phase === 'reecriture'
@@ -235,27 +242,103 @@ async function improve($: EngineInterface, draft: string): Promise<{ text: strin
   return { text: rewritten, answers: qa.length }
 }
 
-// Relayer : la conversation est remplacée par un résumé IA (la compaction de /compact).
-async function relayNow($: EngineInterface, reason: 'bouton' | 'auto'): Promise<string> {
-  const current = await read($, relay)
-  if (current.phase === 'resume') return 'Relais déjà en cours.'
-  await update($, relay, () => ({ phase: 'resume', note: '', progress: 35 }))
-  try {
-    const r = await $.session.compact({ instructions: RELAY_INSTRUCTIONS })
-    if (r.skip !== undefined) {
-      await update($, relay, () => ({ phase: 'erreur', note: `Relais refusé : ${r.skip}`, progress: 0 }))
-      return `Relais refusé : ${r.skip}`
-    }
-    const k = (n?: number) => (n === undefined ? '?' : `${Math.round(n / 1000)}k`)
-    const note = `Relayé${reason === 'auto' ? ' automatiquement' : ''} : ${k(r.tokensBefore)} → ${k(r.tokensAfter)} tokens`
-    await update($, relay, () => ({ phase: 'pret', note, progress: 100 }))
-    $.ui.toast(`${note}. On repart de zéro avec le résumé.`)
-    return note
-  } catch {
-    await update($, relay, () => ({ phase: 'erreur', note: 'Relais impossible pendant une réponse : réessaie après.', progress: 0 }))
-    return 'Relais impossible.'
-  }
+// Relayer : résumé .md par l'IA → fichier .md + conversation vidée où seul le .md reste.
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err))
+const stamp = (ms: number) => {
+  const d = new Date(ms)
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`
 }
+
+// État réel de la session, lu au moment du clic (et non la valeur figée du dernier dessin).
+async function isAnswering($: EngineInterface): Promise<boolean> {
+  const info = await $.session.info().catch(() => undefined)
+  return info?.state?.status === 'busy'
+}
+
+// 1. Le résumé en Markdown : d'abord par un « fork » de la conversation, sinon depuis le transcript.
+async function summarise($: EngineInterface): Promise<string | null> {
+  const fork = await $.model.fork({ prompt: RELAY_INSTRUCTIONS, effort: 'low' }).catch(() => null)
+  if (fork?.isAnswered && fork.text.trim()) return fork.text.trim()
+
+  const rows = await $.session.messages({ last: 400 }).catch(() => null)
+  if (!rows || 'deny' in rows || rows.length === 0) return null
+  let transcript = rows.map(r => `### ${r.role}\n${r.text}`).join('\n\n')
+  if (transcript.length > 600_000) transcript = transcript.slice(-600_000)
+  const r = await $.model.complete({
+    model: MODEL,
+    system: RELAY_INSTRUCTIONS,
+    prompt: `<conversation>\n${transcript}\n</conversation>`,
+    maxTokens: 8000,
+  })
+  return r.isAnswered && r.text.trim() ? r.text.trim() : null
+}
+
+async function relayNow($: EngineInterface, reason: 'bouton' | 'auto'): Promise<string> {
+  const now = await $.clock.now()
+  const current = await read($, relay)
+  // Un relais resté « en cours » plus de 5 min (rechargement, panne) ne bloque plus le bouton.
+  if (current.phase === 'resume' && now - current.startedAt < 5 * 60_000) return 'Relais déjà en cours.'
+  if (await isAnswering($)) {
+    $.ui.toast('Une réponse est en cours : relance Relayer quand elle est terminée.')
+    return 'Une réponse est en cours.'
+  }
+
+  const fail = async (note: string) => {
+    await update($, relay, () => ({ ...IDLE_RELAY, phase: 'erreur', note }))
+    $.ui.toast(note)
+    return note
+  }
+  const step = (progress: number, note: string) =>
+    update($, relay, () => ({ phase: 'resume', note, progress, startedAt: now }))
+
+  await step(15, 'Résumé de la discussion…')
+  const md = await summarise($)
+  if (!md) return fail('Relais impossible : le résumé n’a pas pu être généré.')
+
+  // 2. Destination 1 : le fichier .md, enregistré dans le dossier de travail.
+  await step(55, 'Enregistrement du résumé…')
+  const file = `relais/relais-${stamp(now)}.md`
+  const saved = await $.fs
+    .write(file, `${md}\n`)
+    .then(() => true)
+    .catch(() => false)
+
+  // 3. On vide la conversation (la même), puis destination 2 : le .md y est renvoyé comme seul message.
+  await step(75, 'Vidage de la conversation…')
+  let cleared = false
+  let why = ''
+  try {
+    await $.command.run({ command: 'clear' })
+    cleared = true
+  } catch (err) {
+    why = errText(err)
+    try {
+      const r = await $.session.load({ messages: [] })
+      cleared = r.skip === undefined
+      if (!cleared) why = [why, r.skip].filter(Boolean).join(' / ')
+    } catch (err2) {
+      why = `${why} / ${errText(err2)}`
+    }
+  }
+  if (!cleared) {
+    return fail(`Relais impossible : la conversation n’a pas pu être vidée (${why}).${saved ? ` Résumé gardé dans ${file}.` : ''}`)
+  }
+
+  const header = `# Relais de conversation${saved ? ` — \`${file}\`` : ''}\n\nLa conversation précédente a été vidée. Voici son résumé : c’est le seul contexte à garder.\n\n---\n\n`
+  await $.prompt.submit({ text: `${header}${md}` }).catch(() => undefined)
+
+  const note = `Relayé${reason === 'auto' ? ' automatiquement' : ''}${saved ? ` · ${file}` : ''}`
+  await update($, relay, () => ({ phase: 'pret', note, progress: 100, startedAt: now }))
+  $.ui.toast(`${note}. On repart de zéro avec le résumé.`)
+  return note
+}
+
+// Lance le relais hors du hook appelant : /clear attend que la session soit au repos.
+const relayLater = ($: EngineInterface, reason: 'bouton' | 'auto') =>
+  $.clock.after(0, () => {
+    void relayNow($, reason).catch(() => undefined)
+  })
 
 const SEND = 'Envoyer l’optimisé'
 const ORIGINAL = 'Envoyer l’original'
@@ -269,12 +352,15 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: 'relayer',
-      description: 'Résume la discussion et repart de zéro avec ce résumé (auto au-delà de 400k tokens)',
+      description: 'Résumé .md de la discussion, puis la vide en ne gardant que ce .md (auto à 400k tokens)',
     })
     return next(e)
   })
 
-  on('command.run', { command: 'relayer' }, async $ => ({ text: await relayNow($, 'bouton') }))
+  on('command.run', { command: 'relayer' }, async $ => {
+    relayLater($, 'bouton')
+    return { text: 'Relais lancé : résumé .md, puis la conversation est vidée.' }
+  })
 
   // Déclenchement automatique : dès que la session est au repos au-delà de 400k tokens de contexte.
   on('session.state', async ($, e, next) => {
@@ -283,7 +369,7 @@ export const register: Register = on => {
     const last = await read($, relay).catch(() => IDLE_RELAY)
     if (e.status === 'idle' && last.phase === 'repos') {
       const tokens = (await $.session.usage().catch(() => undefined))?.context.tokens ?? 0
-      if (tokens > RELAY_AT_TOKENS) await relayNow($, 'auto')
+      if (tokens >= RELAY_AT_TOKENS) relayLater($, 'auto')
     }
     return result
   })
@@ -367,11 +453,7 @@ export const register: Register = on => {
     const rl = await read($, relay)
     const relaying = rl.phase === 'resume'
     const doRelay = async () => {
-      if (relaying || busy) return
-      if (e.props.isWorking) {
-        $.ui.toast('Attends la fin de la réponse en cours pour relayer.')
-        return
-      }
+      if (busy) return
       await relayNow($, 'bouton')
     }
     const busy = isBusy(r.phase)
@@ -385,7 +467,7 @@ export const register: Register = on => {
       )
     }
     const status = relaying
-      ? 'Résumé de la discussion…'
+      ? rl.note || 'Relais en cours…'
       : rl.phase === 'pret' || rl.phase === 'erreur'
         ? rl.note
         : busy
