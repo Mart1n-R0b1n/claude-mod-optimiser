@@ -144,7 +144,7 @@ test('Relayer est à droite d’Optimiser, cliquable au repos, et fait tout le r
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, isWorking: true } })
     const buttons = await ui.findAll({ type: 'Button' })
-    expect(buttons.map((b: any) => b.key)).toEqual(['optimiser', 'relayer'])
+    expect(buttons.map((b: any) => b.key)).toEqual(['optimiser', 'relayer', 'caveman'])
     // isWorking figé à true dans le dessin : le clic doit quand même marcher (état lu en direct).
     await ui.press({ key: 'relayer' })
     await ui.unmount()
@@ -196,4 +196,42 @@ test('relais automatique à 400k tokens, pas en dessous', async ($, on) => {
   await (log as any).clock.advance(10)
   expect(log.forks).toBe(1)
   expect(log.cleared).toBe(1)
+})
+
+const COMPOSE = { model: 'm', promptModel: 'm', surfaces: ['desktop'], tools: [], outputStyle: null, traits: [] } as const
+const baseCompose = (on: any) =>
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'base', scope: 'shared' }] }))
+
+test('Caveman : le bouton active le mode, l’enregistre et ajoute le bloc au prompt système', async ($, on) => {
+  const stored: unknown[] = []
+  on('store.set', (_: unknown, e: any) => {
+    if (e.key === 'caveman') stored.push(e.value)
+    return { value: { isSet: true, version: 1 } }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+  baseCompose(on)
+
+  let { sections } = await $.prompt.compose(COMPOSE)
+  expect(sections.map(x => x.id)).toEqual(['intro'])
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'caveman' })
+    await ui.unmount()
+    ;({ sections } = await $.prompt.compose(COMPOSE))
+    const isOn = surface === 'terminal'
+    expect(sections.some(x => x.id === 'optimiser:caveman')).toBe(isOn)
+    if (isOn) expect(sections.at(-1)?.text).toContain('avertissements de sécurité ne sont jamais raccourcis')
+  }
+  expect(stored).toEqual([true, false])
+})
+
+test('Caveman : l’état enregistré est repris au début d’une session', async ($, on) => {
+  on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
+  on('store.get', (_: unknown, e: any) => ({ value: e.key === 'caveman' ? true : undefined }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  baseCompose(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const { sections } = await $.prompt.compose(COMPOSE)
+  expect(sections.map(x => x.id)).toEqual(['intro', 'optimiser:caveman'])
 })

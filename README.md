@@ -1,4 +1,4 @@
-# Optimiser & Relayer : mod pour Claude Code
+# Optimiser, Relayer & Caveman : mod pour Claude Code
 
 Ce mod ajoute deux boutons au-dessus de la zone de saisie de Claude Code. Leur style « Liquid Glass » reprend la charte de [liquid-glass-ui](https://github.com/Mart1n-R0b1n/liquid-glass-ui) : disque de verre, anneau bleu et lumière de progression.
 
@@ -31,6 +31,17 @@ Un clic sur ce bouton, quand aucune réponse n'est en cours, enchaîne ces étap
 - Si une étape échoue, la vraie cause est affichée, et le résumé reste dans le fichier .md.
 
 Les deux boutons font des appels au modèle (Sonnet), qui comptent dans le coût de la session.
+
+## Caveman
+
+Un interrupteur de verre, à droite de Relayer. Quand il est activé, Claude répond directement à l'essentiel.
+- Ses phrases sont courtes et grammaticalement correctes, sans style imagé.
+- Il supprime les politesses, les préambules et les conclusions qui se répètent.
+- Il n'y a pas de limite de longueur : seul le remplissage disparaît, jamais l'information.
+- Les avertissements de sécurité restent toujours complets : risque, conséquence et précaution.
+- Le bloc `<mode_caveman>` est ajouté à la fin du prompt système à chaque requête, et retiré dès qu'on désactive le mode.
+- L'état est gardé d'une session à l'autre (stockage du mod, `$.store`).
+- La commande équivalente est `/caveman`. Dans le terminal, le raccourci est `c`.
 
 ## Installation
 

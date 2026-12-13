@@ -26,6 +26,76 @@ const MIN_CHARS = 20
 const RELAY_AT_TOKENS = 400_000
 const IDLE_RELAY: Relay = { phase: 'repos', note: '', progress: 0, startedAt: 0 }
 const relay = atom({ plugin: 'optimiser', key: 'relay' } as const, IDLE_RELAY, { shape: 'relay-2' })
+// Caveman : réponses directes. État mémorisé entre sessions dans $.store, reflété dans un atome pour l'affichage.
+const caveman = atom({ plugin: 'optimiser', key: 'caveman' } as const, false)
+const CAVEMAN_KEY = 'caveman'
+const CAVEMAN_SECTION = 'optimiser:caveman'
+// Même texte que config/caveman.yaml du projet mode-caveman.
+const CAVEMAN_PROMPT = `<mode_caveman>
+Le mode caveman est activé. Il change la forme de tes réponses, jamais leur fond.
+
+Style
+- Réponds en français.
+- Commence directement par la réponse. La première phrase répond à la question.
+- Écris des phrases courtes, complètes et grammaticalement correctes. Pas de style télégraphique, pas de mots isolés à la place des phrases.
+- Utilise un vocabulaire simple et précis. Pas de métaphores, comparaisons, images, humour ni effets de style.
+- Utilise une liste quand il y a plusieurs éléments, étapes ou options.
+
+À supprimer
+- Les salutations, formules de politesse et remerciements.
+- La reformulation de la question et les préambules (« Bonne question », « Voici… »).
+- Les annonces de plan, les transitions et les conclusions qui répètent ce qui a déjà été dit.
+- Les offres d'aide supplémentaire en fin de réponse.
+- Les excuses, les compliments et les précautions oratoires inutiles.
+
+Longueur
+- Pas de limite de longueur. Supprime le remplissage, jamais l'information utile.
+- Garde en entier les étapes, le code, les commandes, les chiffres et les nuances nécessaires.
+- Si tu n'es pas sûr d'une information, dis-le en une phrase.
+- S'il te manque une information indispensable, pose une seule question directe.
+
+Exception : sécurité
+- Les avertissements de sécurité ne sont jamais raccourcis ni supprimés.
+- Cela couvre la santé, les dangers physiques, l'électricité, les produits chimiques, les questions juridiques ou financières à risque, la sécurité informatique, la perte de données et toute action irréversible.
+- Pour chaque avertissement, donne en entier le risque, sa conséquence et la précaution à prendre, avant l'action concernée.
+
+Inchangé
+- L'exactitude, les refus et toutes les autres règles de ce prompt système restent appliqués comme sans ce mode.
+</mode_caveman>`
+
+async function setCaveman($: EngineInterface, on: boolean) {
+  await update($, caveman, () => on)
+  try {
+    await $.store.set(CAVEMAN_KEY, on)
+  } catch {
+    $.ui.toast('Caveman : état non enregistré, il ne sera pas gardé à la prochaine session.')
+  }
+  $.ui.toast(on ? 'Caveman activé : réponses directes, avertissements de sécurité complets.' : 'Caveman désactivé.')
+}
+
+/** Interrupteur de verre : piste, lentille qui glisse et point lumineux quand il est actif. */
+const toggleSvg = (on: boolean) => {
+  const x = on ? 46 : 18
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36" viewBox="0 0 64 36">
+<defs>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".5" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#fff" stop-opacity=".8"/>
+</linearGradient>
+<radialGradient id="lens" cx="32%" cy="26%" r="80%">
+<stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#f6f9ff" stop-opacity=".92"/><stop offset="1" stop-color="#dfe8fb" stop-opacity=".85"/>
+</radialGradient>
+<filter id="g" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="2.4"/></filter>
+</defs>
+${on ? `<rect x="2" y="3" width="60" height="30" rx="15" fill="${ACCENT}" opacity=".45" filter="url(#g)"/>` : ''}
+<rect x="2" y="2" width="60" height="32" rx="16" fill="${on ? ACCENT : ACCENT_SOFT}" fill-opacity="${on ? '.92' : '.18'}"/>
+<rect x="2.5" y="2.5" width="59" height="31" rx="15.5" fill="none" stroke="url(#rim)" stroke-width="1"/>
+<ellipse cx="${x}" cy="22" rx="12" ry="11" fill="${INK}" opacity=".18" filter="url(#g)"/>
+<circle cx="${x}" cy="18" r="13" fill="url(#lens)" stroke="#fff" stroke-opacity=".9" stroke-width="1"/>
+<ellipse cx="${x - 4}" cy="12" rx="6" ry="2.6" fill="#fff" opacity=".8"/>
+${on ? `<circle cx="${x}" cy="18" r="6" fill="${ACCENT_SOFT}" opacity=".7" filter="url(#g)"/><circle cx="${x}" cy="18" r="3.6" fill="${ACCENT}"/>` : ''}
+</svg>`
+}
+
 const RELAY_INSTRUCTIONS = `Rédige, en Markdown, le résumé de toute la conversation ci-dessus pour la reprendre de zéro dans une conversation vide, sans rien perdre d'important.
 Réponds directement avec le document, sans outil et sans préambule, avec ces sections (omets celles qui sont vides) :
 # Résumé de la conversation
@@ -354,7 +424,27 @@ export const register: Register = on => {
       name: 'relayer',
       description: 'Résumé .md de la discussion, puis la vide en ne gardant que ce .md (auto à 400k tokens)',
     })
+    await $.command.register({
+      name: 'caveman',
+      description: 'Active ou désactive le mode caveman : réponses directes (état gardé entre les sessions)',
+    })
+    const saved = await $.store.get(CAVEMAN_KEY).catch(() => undefined)
+    if (typeof saved === 'boolean') await update($, caveman, () => saved)
     return next(e)
+  })
+
+  on('command.run', { command: 'caveman' }, async $ => {
+    await setCaveman($, !(await read($, caveman)))
+    return {}
+  })
+
+  // Caveman actif : son bloc est ajouté à la fin du prompt système, à chaque requête.
+  on('prompt.compose', async ($, e, next) => {
+    const result = await next(e)
+    const isCaveman = await read($, caveman).catch(() => false)
+    const others = result.sections.filter(x => x.id !== CAVEMAN_SECTION)
+    if (!isCaveman) return others.length === result.sections.length ? result : { sections: others }
+    return { sections: [...others, { id: CAVEMAN_SECTION, text: CAVEMAN_PROMPT, scope: 'session' as const }] }
   })
 
   on('command.run', { command: 'relayer' }, async $ => {
@@ -451,6 +541,8 @@ export const register: Register = on => {
     const r = await read($, run)
     const isOn = await read($, armed)
     const rl = await read($, relay)
+    const isCaveman = await read($, caveman)
+    const toggleCaveman = () => setCaveman($, !isCaveman)
     const relaying = rl.phase === 'resume'
     const doRelay = async () => {
       if (busy) return
@@ -490,6 +582,9 @@ export const register: Register = on => {
           </Button>
           <Button key="relayer" variant="secondary" hotkey="r" onPress={doRelay}>
             Relayer
+          </Button>
+          <Button key="caveman" variant={isCaveman ? 'primary' : 'secondary'} hotkey="c" onPress={toggleCaveman}>
+            {isCaveman ? 'Caveman ●' : 'Caveman ○'}
           </Button>
           {busy ? (
             <Progress label={label(r)} value={r.progress} max={100} valueText={`${r.progress} %`} color={ACCENT} />
@@ -540,6 +635,26 @@ export const register: Register = on => {
             />
             <Text bold color={ACCENT}>
               Relayer
+            </Text>
+          </Box>
+        </Button>
+        <Button key="caveman" label={isCaveman ? 'Caveman (activé)' : 'Caveman (désactivé)'} plain onPress={toggleCaveman}>
+          <Box
+            flexDirection="row"
+            alignItems="center"
+            gap={1}
+            paddingX={1}
+            borderStyle="round"
+            borderColor={isCaveman ? ACCENT : ACCENT_SOFT}
+          >
+            <Svg
+              source={toggleSvg(isCaveman)}
+              alt={isCaveman ? 'Caveman activé' : 'Caveman désactivé'}
+              width={48}
+              height={27}
+            />
+            <Text bold color={isCaveman ? ACCENT : undefined} dimColor={!isCaveman}>
+              Caveman
             </Text>
           </Box>
         </Button>

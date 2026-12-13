@@ -19,6 +19,6 @@ export type Relay = {
 
 declare module 'claude-code' {
   interface PluginState {
-    optimiser: { run: Shaped<Run>; armed: boolean; relay: Shaped<Relay> }
+    optimiser: { run: Shaped<Run>; armed: boolean; relay: Shaped<Relay>; caveman: boolean }
   }
 }
