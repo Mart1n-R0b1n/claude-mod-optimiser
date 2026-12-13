@@ -136,20 +136,20 @@ export const untilReset = (resetsAt: string | undefined, now: number) => {
 
 const levelColor = (left: number) => (left <= 15 ? DANGER : left <= 35 ? WARN : ACCENT)
 
-/** Dix segments de verre, remplis selon ce qui reste (planche D). */
+/** Dix segments de verre, remplis selon ce qui reste (planche D), en version compacte : 60 × 12. */
 const segmentsSvg = (left: number) => {
   const n = Math.round(left / 10)
   const c = levelColor(left)
   const light = left <= 15 ? '#ff9aa1' : left <= 35 ? '#ffd27a' : ACCENT_SOFT
   const cells = Array.from({ length: 10 }, (_, i) => {
-    const x = 1 + i * 10
+    const x = 1 + i * 6
     return i < n
-      ? `<rect x="${x}" y="1" width="8" height="16" rx="3" fill="url(#f)" filter="url(#g)"/><rect x="${x + 1.5}" y="2.5" width="5" height="3" rx="1.5" fill="#fff" opacity=".6"/>`
-      : `<rect x="${x}" y="1" width="8" height="16" rx="3" fill="${ACCENT}" fill-opacity=".12" stroke="${ACCENT}" stroke-opacity=".12"/>`
+      ? `<rect x="${x}" y="1" width="4.5" height="10" rx="2" fill="url(#f)" filter="url(#g)"/><rect x="${x + 1}" y="2" width="2.5" height="2" rx="1" fill="#fff" opacity=".6"/>`
+      : `<rect x="${x}" y="1" width="4.5" height="10" rx="2" fill="${ACCENT}" fill-opacity=".12" stroke="${ACCENT}" stroke-opacity=".12" stroke-width=".6"/>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="102" height="18" viewBox="0 0 102 18">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="12" viewBox="0 0 60 12">
 <defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${c}"/></linearGradient>
-<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="1.2" flood-color="${c}" flood-opacity=".7"/></filter></defs>
+<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation=".8" flood-color="${c}" flood-opacity=".6"/></filter></defs>
 ${cells}
 </svg>`
 }
@@ -668,12 +668,10 @@ export const register: Register = on => {
           {hasLimits ? (
             windows.map(x =>
               x.left === null ? null : (
-                <Text key={x.key}>
+                <Text key={x.key} wrap="truncate-end">
                   <Text bold>{x.short} </Text>
-                  <Text color={levelColor(x.left)}>
-                    {'▮'.repeat(Math.round(x.left / 10))}
-                  </Text>
-                  <Text dimColor>{'▯'.repeat(10 - Math.round(x.left / 10))}</Text>
+                  <Text color={levelColor(x.left)}>{'▮'.repeat(Math.round(x.left / 20))}</Text>
+                  <Text dimColor>{'▯'.repeat(5 - Math.round(x.left / 20))}</Text>
                   <Text bold color={levelColor(x.left)}> {x.left} %</Text>
                   <Text dimColor> ↻{x.reset}</Text>
                 </Text>
@@ -685,7 +683,9 @@ export const register: Register = on => {
           {busy ? (
             <Progress label={label(r)} value={r.progress} max={100} valueText={`${r.progress} %`} color={ACCENT} />
           ) : (
-            <Text dimColor>{status}</Text>
+            <Text dimColor wrap="truncate-end">
+              {status}
+            </Text>
           )}
         </Box>
       )
@@ -700,6 +700,7 @@ export const register: Register = on => {
             alignItems="center"
             gap={1}
             paddingX={1}
+            flexShrink={0}
             borderStyle="round"
             borderColor={isOn ? ACCENT : ACCENT_SOFT}
           >
@@ -720,6 +721,7 @@ export const register: Register = on => {
             alignItems="center"
             gap={1}
             paddingX={1}
+            flexShrink={0}
             borderStyle="round"
             borderColor={ACCENT}
           >
@@ -740,6 +742,7 @@ export const register: Register = on => {
             alignItems="center"
             gap={1}
             paddingX={1}
+            flexShrink={0}
             borderStyle="round"
             borderColor={isCaveman ? ACCENT : ACCENT_SOFT}
           >
@@ -754,32 +757,49 @@ export const register: Register = on => {
             </Text>
           </Box>
         </Button>
-        <Box key="tokens" flexDirection="row" alignItems="center" gap={2} paddingX={1} borderStyle="round" borderColor={ACCENT}>
+        <Box
+          key="tokens"
+          flexDirection="row"
+          alignItems="center"
+          gap={1}
+          paddingX={1}
+          flexShrink={0}
+          borderStyle="round"
+          borderColor={ACCENT_SOFT}
+        >
           {hasLimits ? (
             windows.map(x =>
               x.left === null ? null : (
-                <Box key={x.key} flexDirection="row" alignItems="center" gap={1}>
-                  <Text bold dimColor>
+                <Box key={x.key} flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+                  <Text bold dimColor wrap="truncate">
                     {x.short}
                   </Text>
                   <Svg
                     source={segmentsSvg(x.left)}
                     alt={`${x.name} : ${x.left} % restants, reset dans ${x.reset}`}
-                    width={102}
-                    height={18}
+                    width={60}
+                    height={12}
                   />
-                  <Text bold color={levelColor(x.left)}>
+                  <Text bold color={levelColor(x.left)} wrap="truncate">
                     {x.left} %
                   </Text>
-                  <Text dimColor>↻ {x.reset}</Text>
+                  <Text dimColor wrap="truncate">
+                    ↻ {x.reset}
+                  </Text>
                 </Box>
               ),
             )
           ) : (
-            <Text dimColor>Tokens : en attente de la première réponse</Text>
+            <Text dimColor wrap="truncate">
+              Tokens : en attente
+            </Text>
           )}
         </Box>
-        <Text dimColor>{status}</Text>
+        <Box flexShrink={1} minWidth={0}>
+          <Text dimColor wrap="truncate-end">
+            {status}
+          </Text>
+        </Box>
       </Box>
     )
   })
