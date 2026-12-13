@@ -1,0 +1,5 @@
+{
+  "name": "claude-mod-optimiser",
+  "owner": { "name": "Mart1n-R0b1n" },
+  "plugins": [{ "name": "optimiser", "source": "./" }]
+}

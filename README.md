@@ -1,0 +1,70 @@
+# Optimiser & Relayer : mod pour Claude Code
+
+Ce mod ajoute deux boutons au-dessus de la zone de saisie de Claude Code. Leur style « Liquid Glass » reprend la charte de [liquid-glass-ui](https://github.com/Mart1n-R0b1n/liquid-glass-ui) : disque de verre, anneau bleu et lumière de progression.
+
+## Optimiser
+
+Ce bouton est un interrupteur, activé par défaut. Quand il est actif, chaque message que tu envoies passe d'abord par ces étapes :
+
+1. L'IA note de 0 à 100 à quel point ta demande est complète : objectif, contexte, contraintes, livrable attendu, critères de réussite.
+2. Tant que la note est sous 90, elle te pose des questions à choix (3 par série au plus, 4 séries au maximum). Tu peux aussi répondre librement.
+3. Le cercle bleu se remplit au fil des réponses, et une lumière marque la progression.
+4. Le prompt est réécrit en sections claires : **Objectif**, **Contexte**, **Exigences**, **Contraintes**, **Livrable attendu**, **Critères de réussite**.
+5. Tu choisis ensuite ce qui part : **Envoyer l'optimisé**, **Envoyer l'original** ou **Annuler**.
+
+Ne sont pas optimisés : les messages de moins de 20 caractères, les commandes `/…` et les messages envoyés pendant une réponse. Si le mod tombe en panne, ton message d'origine part tel quel.
+
+- `/optimiser` active ou désactive l'optimisation.
+- `/optimiser ton texte` optimise seulement ce texte.
+
+## Relayer
+
+Ce bouton remplace l'historique de la discussion par un résumé IA, sans confirmation. Le résumé garde l'objectif, les décisions prises, l'état du travail, ce qui reste à faire, et les erreurs avec leurs solutions. On repart ainsi de zéro dans la même discussion.
+
+- Le relais se lance aussi **tout seul** quand le contexte dépasse **400 000 tokens**, une fois que Claude a fini de répondre.
+- La commande équivalente est `/relayer`.
+- Dans le terminal, les raccourcis sont `o` pour Optimiser et `r` pour Relayer.
+
+Les deux boutons font des appels au modèle (Sonnet), qui comptent dans le coût de la session.
+
+## Installation
+
+Dans une session Claude Code, dans le terminal :
+
+```
+/plugin install optimiser --marketplace Mart1n-R0b1n/claude-mod-optimiser
+```
+
+Réponds `y` pour ajouter le marketplace, puis choisis la portée (« user » pour l'avoir dans toutes tes sessions).
+
+Depuis un shell :
+
+```bash
+claude plugin install optimiser --marketplace Mart1n-R0b1n/claude-mod-optimiser
+```
+
+Dans l'app desktop, où `/plugin` ne fonctionne pas : clique sur **+** à côté de la zone de saisie, puis **Plugins**, **Add marketplace** avec `Mart1n-R0b1n/claude-mod-optimiser`, puis **Add plugin**.
+
+Le dépôt est privé. L'installation ne marche donc que pour les personnes qui ont accès au dépôt sur GitHub et dont la machine a déjà un identifiant git pour github.com (clé SSH, ou `gh auth login` puis `gh auth setup-git`).
+
+## Contenu
+
+| Fichier | Rôle |
+| --- | --- |
+| `.claude-plugin/plugin.json` | Manifeste du mod |
+| `.claude-plugin/marketplace.json` | Permet l'installation avec `/plugin install` |
+| `hooks/hooks.json` | Déclare le module de hooks |
+| `hooks/register.tsx` | Code du mod : boutons, questions, réécriture, relais |
+| `types/index.d.ts` | Types de l'état du mod |
+| `tests/optimiser.test.tsx` | Tests (`claude plugin test .`) |
+| `tsconfig.json` | Configuration TypeScript |
+
+## Développement
+
+```bash
+claude plugin validate .
+```
+
+```bash
+claude plugin test .
+```
