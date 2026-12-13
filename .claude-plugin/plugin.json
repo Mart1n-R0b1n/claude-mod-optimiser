@@ -1,6 +1,6 @@
 {
   "name": "optimiser",
-  "version": "0.2.0",
-  "description": "Boutons Optimiser, Relayer et Caveman (style Liquid Glass) : clarifie chaque prompt avant l'envoi, repart de zéro avec un résumé IA de la discussion (auto à 400k tokens), et active des réponses directes.",
+  "version": "0.3.0",
+  "description": "Boutons Optimiser, Relayer, Caveman et jauges Token Usage (style Liquid Glass) : clarifie chaque prompt, repart de zéro avec un résumé IA, active des réponses directes, et montre ce qui reste des limites de 5 h et de la semaine.",
   "types": "./types/index.d.ts"
 }

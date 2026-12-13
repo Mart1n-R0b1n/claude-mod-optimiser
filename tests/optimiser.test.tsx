@@ -235,3 +235,30 @@ test('Caveman : l’état enregistré est repris au début d’une session', asy
   const { sections } = await $.prompt.compose(COMPOSE)
   expect(sections.map(x => x.id)).toEqual(['intro', 'optimiser:caveman'])
 })
+
+test('Token Usage : en attente, puis les deux jauges avec % restant et reset', async ($, on) => {
+  const now = Date.now()
+  const inMin = (m: number) => new Date(now + (m - 0.5) * 60_000).toISOString()
+  on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Text', text: /en attente/ })).toBeTruthy()
+    await ui.unmount()
+  }
+  await $.session.measure({
+    context: { window: 200_000 } as any,
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 62, resetsAt: inMin(102) },
+      { kind: 'seven_day', percentUsed: 29, resetsAt: inMin(78 * 60) },
+    ],
+    changed: ['rateLimits'],
+  } as any)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Text', text: /38 %/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /71 %/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /1 h 42/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /3 j 6 h/ })).toBeTruthy()
+    await ui.unmount()
+  }
+})

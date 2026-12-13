@@ -17,8 +17,14 @@ export type Relay = {
   startedAt: number
 }
 
+/** Une fenêtre de limite : part utilisée (0 à 100) et heure du reset (ISO 8601). */
+export type Window = { percentUsed: number; resetsAt?: string }
+
+/** Token Usage : fenêtres de 5 h et de 7 jours, null tant qu'aucune n'est rapportée. */
+export type Limits = { five: Window | null; week: Window | null }
+
 declare module 'claude-code' {
   interface PluginState {
-    optimiser: { run: Shaped<Run>; armed: boolean; relay: Shaped<Relay>; caveman: boolean }
+    optimiser: { run: Shaped<Run>; armed: boolean; relay: Shaped<Relay>; caveman: boolean; limits: Shaped<Limits>; tick: number }
   }
 }

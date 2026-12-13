@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Phase, Relay, Run } from '../types'
+import type { Limits, Phase, Relay, Run } from '../types'
 
 // Palette reprise de liquid-glass.css (Mart1n-R0b1n/liquid-glass-ui).
 const ACCENT = '#2459e6' // --lg-accent (clair)
@@ -93,6 +93,64 @@ ${on ? `<rect x="2" y="3" width="60" height="30" rx="15" fill="${ACCENT}" opacit
 <circle cx="${x}" cy="18" r="13" fill="url(#lens)" stroke="#fff" stroke-opacity=".9" stroke-width="1"/>
 <ellipse cx="${x - 4}" cy="12" rx="6" ry="2.6" fill="#fff" opacity=".8"/>
 ${on ? `<circle cx="${x}" cy="18" r="6" fill="${ACCENT_SOFT}" opacity=".7" filter="url(#g)"/><circle cx="${x}" cy="18" r="3.6" fill="${ACCENT}"/>` : ''}
+</svg>`
+}
+
+// Token Usage : ce qui reste des fenêtres de 5 h et de 7 jours, d'après les limites que la session rapporte.
+const NO_LIMITS: Limits = { five: null, week: null }
+const limits = atom({ plugin: 'optimiser', key: 'limits' } as const, NO_LIMITS, { shape: 'limits-1' })
+// Heure courante, mise à jour chaque minute : redessine le compte à rebours.
+const tick = atom({ plugin: 'optimiser', key: 'tick' } as const, 0)
+let ticker: { cancel: () => void } | undefined
+const WARN = '#e69a24'
+const DANGER = '#c42b36'
+
+type Win = { percentUsed: number; resetsAt?: string }
+const toLimits = (list: readonly { kind: string; percentUsed: number; resetsAt?: string }[]): Limits => {
+  const pick = (kind: string): Win | null => {
+    const w = list.find(x => x.kind === kind)
+    return w ? { percentUsed: w.percentUsed, ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) } : null
+  }
+  return { five: pick('five_hour'), week: pick('seven_day') }
+}
+
+async function refreshLimits($: EngineInterface, list?: readonly { kind: string; percentUsed: number; resetsAt?: string }[]) {
+  const source = list ?? (await $.session.usage().catch(() => undefined))?.rateLimits
+  if (!source || source.length === 0) return
+  const next = toLimits(source)
+  await update($, limits, prev => ({ five: next.five ?? prev.five, week: next.week ?? prev.week }))
+}
+
+/** Temps avant le reset : « 24 min », « 1 h 42 », « 3 j 6 h ». */
+export const untilReset = (resetsAt: string | undefined, now: number) => {
+  if (!resetsAt) return '—'
+  const ms = Date.parse(resetsAt) - now
+  if (!Number.isFinite(ms)) return '—'
+  if (ms <= 0) return 'maintenant'
+  const min = Math.ceil(ms / 60_000)
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `${h} h ${String(min % 60).padStart(2, '0')}`
+  return `${Math.floor(h / 24)} j ${h % 24} h`
+}
+
+const levelColor = (left: number) => (left <= 15 ? DANGER : left <= 35 ? WARN : ACCENT)
+
+/** Dix segments de verre, remplis selon ce qui reste (planche D). */
+const segmentsSvg = (left: number) => {
+  const n = Math.round(left / 10)
+  const c = levelColor(left)
+  const light = left <= 15 ? '#ff9aa1' : left <= 35 ? '#ffd27a' : ACCENT_SOFT
+  const cells = Array.from({ length: 10 }, (_, i) => {
+    const x = 1 + i * 10
+    return i < n
+      ? `<rect x="${x}" y="1" width="8" height="16" rx="3" fill="url(#f)" filter="url(#g)"/><rect x="${x + 1.5}" y="2.5" width="5" height="3" rx="1.5" fill="#fff" opacity=".6"/>`
+      : `<rect x="${x}" y="1" width="8" height="16" rx="3" fill="${ACCENT}" fill-opacity=".12" stroke="${ACCENT}" stroke-opacity=".12"/>`
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="102" height="18" viewBox="0 0 102 18">
+<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${c}"/></linearGradient>
+<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="1.2" flood-color="${c}" flood-opacity=".7"/></filter></defs>
+${cells}
 </svg>`
 }
 
@@ -430,12 +488,22 @@ export const register: Register = on => {
     })
     const saved = await $.store.get(CAVEMAN_KEY).catch(() => undefined)
     if (typeof saved === 'boolean') await update($, caveman, () => saved)
+    await refreshLimits($)
+    await update($, tick, () => Date.now())
+    ticker?.cancel()
+    ticker = $.clock.every(60_000, () => void update($, tick, () => Date.now()).catch(() => undefined))
     return next(e)
   })
 
   on('command.run', { command: 'caveman' }, async $ => {
     await setCaveman($, !(await read($, caveman)))
     return {}
+  })
+
+  // Token Usage : la session prévient dès qu'une fenêtre bouge d'un point.
+  on('session.measure', async ($, e, next) => {
+    await refreshLimits($, e.rateLimits).catch(() => undefined)
+    return next(e)
   })
 
   // Caveman actif : son bloc est ajouté à la fin du prompt système, à chaque requête.
@@ -542,6 +610,16 @@ export const register: Register = on => {
     const isOn = await read($, armed)
     const rl = await read($, relay)
     const isCaveman = await read($, caveman)
+    const lim = await read($, limits)
+    const now = (await read($, tick)) || Date.now()
+    const windows = [
+      { key: 'five', short: '5 h', name: 'séance de 5 h', w: lim.five },
+      { key: 'week', short: '7 j', name: 'semaine', w: lim.week },
+    ].map(x => {
+      const left = x.w ? Math.max(0, Math.min(100, Math.round(100 - x.w.percentUsed))) : null
+      return { ...x, left, reset: untilReset(x.w?.resetsAt, now) }
+    })
+    const hasLimits = windows.some(x => x.left !== null)
     const toggleCaveman = () => setCaveman($, !isCaveman)
     const relaying = rl.phase === 'resume'
     const doRelay = async () => {
@@ -586,6 +664,24 @@ export const register: Register = on => {
           <Button key="caveman" variant={isCaveman ? 'primary' : 'secondary'} hotkey="c" onPress={toggleCaveman}>
             {isCaveman ? 'Caveman ●' : 'Caveman ○'}
           </Button>
+          <Text dimColor>│</Text>
+          {hasLimits ? (
+            windows.map(x =>
+              x.left === null ? null : (
+                <Text key={x.key}>
+                  <Text bold>{x.short} </Text>
+                  <Text color={levelColor(x.left)}>
+                    {'▮'.repeat(Math.round(x.left / 10))}
+                  </Text>
+                  <Text dimColor>{'▯'.repeat(10 - Math.round(x.left / 10))}</Text>
+                  <Text bold color={levelColor(x.left)}> {x.left} %</Text>
+                  <Text dimColor> ↻{x.reset}</Text>
+                </Text>
+              ),
+            )
+          ) : (
+            <Text dimColor>Tokens : en attente</Text>
+          )}
           {busy ? (
             <Progress label={label(r)} value={r.progress} max={100} valueText={`${r.progress} %`} color={ACCENT} />
           ) : (
@@ -658,6 +754,31 @@ export const register: Register = on => {
             </Text>
           </Box>
         </Button>
+        <Box key="tokens" flexDirection="row" alignItems="center" gap={2} paddingX={1} borderStyle="round" borderColor={ACCENT}>
+          {hasLimits ? (
+            windows.map(x =>
+              x.left === null ? null : (
+                <Box key={x.key} flexDirection="row" alignItems="center" gap={1}>
+                  <Text bold dimColor>
+                    {x.short}
+                  </Text>
+                  <Svg
+                    source={segmentsSvg(x.left)}
+                    alt={`${x.name} : ${x.left} % restants, reset dans ${x.reset}`}
+                    width={102}
+                    height={18}
+                  />
+                  <Text bold color={levelColor(x.left)}>
+                    {x.left} %
+                  </Text>
+                  <Text dimColor>↻ {x.reset}</Text>
+                </Box>
+              ),
+            )
+          ) : (
+            <Text dimColor>Tokens : en attente de la première réponse</Text>
+          )}
+        </Box>
         <Text dimColor>{status}</Text>
       </Box>
     )

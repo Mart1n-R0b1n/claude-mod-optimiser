@@ -1,4 +1,4 @@
-# Optimiser, Relayer & Caveman : mod pour Claude Code
+# Optimiser, Relayer, Caveman & Token Usage : mod pour Claude Code
 
 Ce mod ajoute deux boutons au-dessus de la zone de saisie de Claude Code. Leur style « Liquid Glass » reprend la charte de [liquid-glass-ui](https://github.com/Mart1n-R0b1n/liquid-glass-ui) : disque de verre, anneau bleu et lumière de progression.
 
@@ -42,6 +42,19 @@ Un interrupteur de verre, à droite de Relayer. Quand il est activé, Claude ré
 - Le bloc `<mode_caveman>` est ajouté à la fin du prompt système à chaque requête, et retiré dès qu'on désactive le mode.
 - L'état est gardé d'une session à l'autre (stockage du mod, `$.store`).
 - La commande équivalente est `/caveman`. Dans le terminal, le raccourci est `c`.
+
+## Token Usage
+
+Deux jauges à segments, à droite de Caveman, qui montrent ce qui reste de tes limites d'utilisation :
+- **5 h** pour la séance de 5 heures, **7 j** pour la semaine ;
+- chaque jauge affiche 10 segments, le pourcentage restant et le temps avant le reset (`↻ 1 h 42`, `↻ 3 j 6 h`) ;
+- elle est bleue, puis orange sous 35 % restants, puis rouge sous 15 %.
+
+**Source des données** : la fonction `$.session.usage().rateLimits` de Claude Code, avec les fenêtres `five_hour` et `seven_day` (part utilisée et heure du reset).
+- Les jauges se mettent à jour dès qu'une fenêtre bouge d'un point (`session.measure`).
+- Le compte à rebours avance chaque minute.
+- Ce sont des pourcentages : Claude Code ne donne pas de nombre absolu de tokens.
+- Les données n'existent qu'avec un abonnement Claude, et après la première réponse de la session. Avant ça, le mod affiche « en attente ».
 
 ## Installation
 
