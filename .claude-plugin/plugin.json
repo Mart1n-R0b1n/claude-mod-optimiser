@@ -1,6 +1,6 @@
 {
   "name": "optimiser",
-  "version": "0.5.0",
-  "description": "Boutons Optimiser, Relayer, Caveman, jauges Token Usage et barre latérale Discussions (style Liquid Glass) : clarifie chaque prompt, repart de zéro avec un résumé IA, active des réponses directes, montre ce qui reste des limites de 5 h et de la semaine, et liste tes discussions avec leur état.",
+  "version": "0.6.0",
+  "description": "Boutons Optimiser, Relayer, Caveman, jauges Token Usage et barre Discussions (style Liquid Glass) : clarifie chaque prompt, repart de zéro avec un résumé IA, active des réponses directes, montre ce qui reste des limites de 5 h et de la semaine, et montre les conversations qui demandent ton attention.",
   "types": "./types/index.d.ts"
 }

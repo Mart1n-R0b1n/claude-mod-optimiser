@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { tokensSvg } from '../hooks/register'
-import { ago, PANE as DISCUSSIONS, parseSessions } from '../hooks/discussions'
+import { parseSessions } from '../hooks/discussions'
 
 const BAND = {
   plugin: 'optimiser',
@@ -287,20 +287,17 @@ const SESSIONS = (now: number) =>
     },
   })}\n</other-session nonce="x">`
 
-test('Discussions : états actif, nouveau et en attente, triés, à partir de list_sessions', async () => {
+test('Discussions : à toi, non lu et travaille sont montrés ; le reste et la conversation en cours sont masqués', async () => {
   const now = Date.now()
-  const list = parseSessions(SESSIONS(now))
+  const list = parseSessions(SESSIONS(now), 'cse_moi')
   expect(list.map(d => [d.id, d.state])).toEqual([
-    ['session_b', 'actif'],
-    ['session_c', 'nouveau'],
-    ['session_d', 'en attente'],
-    ['session_a', 'en attente'],
+    ['session_d', 'à toi'],
+    ['session_c', 'non lu'],
+    ['session_b', 'travaille'],
   ])
-  expect(list[2]?.detail).toBe('attend ta réponse')
-  expect(ago(new Date(now - 3 * 3600_000).toISOString(), now)).toBe('il y a 3 h')
 })
 
-test('Discussions : la barre latérale liste les discussions, chacune avec un lien qui l’ouvre', async ($, on) => {
+test('Discussions : les widgets sont au-dessus des autres mods, deux par ligne, chacun avec son lien', async ($, on) => {
   const now = Date.now()
   let calls = 0
   on('mcp.call', (_: unknown, e: any) => {
@@ -309,25 +306,16 @@ test('Discussions : la barre latérale liste les discussions, chacune avec un li
     return { value: { content: [{ type: 'text', text: SESSIONS(now) }], isError: false } }
   })
   on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
-  on('store.get', () => ({ value: undefined }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as any)
   await new Promise(r => (globalThis as any).setTimeout(r, 20))
   expect(calls).toBeGreaterThan(0)
   for (const surface of ['desktop', 'terminal'] as const) {
-    const ui = await $.ui.mount({
-      plugin: 'optimiser',
-      component: 'Pane',
-      requestId: DISCUSSIONS,
-      props: { title: 'Discussions', isFocused: false, bodyColumns: 38, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
-      surface,
-    } as any)
-    expect(await ui.find({ type: 'Text', text: /1 actif/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /1 nouveau/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /2 en attente/ })).toBeTruthy()
-    const open = await ui.find({ type: 'Link', text: /Appli Android/ })
-    expect(open).toBeTruthy()
+    const ui = await $.ui.mount({ ...BAND, surface })
+    for (const title of [/Bloquée/, /Réponse fraîche/, /Appli Android/])
+      expect(await ui.find({ type: 'Link', text: title })).toBeTruthy()
+    expect(await ui.find({ type: 'Link', text: /Ancienne/ })).toBeFalsy()
+    expect(await ui.find({ key: 'optimiser' })).toBeTruthy()
     await ui.unmount()
   }
 })

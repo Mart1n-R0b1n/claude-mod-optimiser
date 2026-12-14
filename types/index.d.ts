@@ -23,12 +23,12 @@ export type Window = { percentUsed: number; resetsAt?: string }
 /** Token Usage : fenêtres de 5 h et de 7 jours, null tant qu'aucune n'est rapportée. */
 export type Limits = { five: Window | null; week: Window | null }
 
-/** Discussions : état d'une discussion avec Claude (règle dans hooks/discussions.tsx). */
-export type DiscussionState = 'actif' | 'en attente' | 'nouveau'
+/** Discussions : état d'une conversation affichée (règle dans hooks/discussions.tsx). */
+export type DiscussionState = 'à toi' | 'non lu' | 'travaille'
 
-export type Discussion = { id: string; title: string; state: DiscussionState; detail: string; updatedAt: string }
+export type Discussion = { id: string; title: string; state: DiscussionState; updatedAt: string }
 
-/** La liste lue, l'erreur éventuelle de la dernière lecture et son heure (ms). */
+/** Les conversations à montrer, l'erreur éventuelle de la dernière lecture et son heure (ms). */
 export type Discussions = { items: Discussion[]; error: string | null; at: number }
 
 declare module 'claude-code' {

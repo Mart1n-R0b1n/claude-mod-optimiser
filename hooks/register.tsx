@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Limits, Phase, Relay, Run } from '../types'
-import { discussionsChanged, registerDiscussions, startDiscussions } from './discussions'
+import { discussionsBand, discussionsChanged, startDiscussions } from './discussions'
 
 // Palette reprise de liquid-glass.css (Mart1n-R0b1n/liquid-glass-ui).
 const ACCENT = '#2459e6' // --lg-accent (clair)
@@ -496,9 +496,7 @@ const SEND = 'Envoyer l’optimisé'
 const ORIGINAL = 'Envoyer l’original'
 const CANCEL = 'Annuler'
 
-export const register: Register = (on, options) => {
-  // Discussions : barre latérale des discussions avec Claude (module à part).
-  registerDiscussions(on, options)
+export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await startDiscussions($).catch(() => undefined)
     await $.command.register({
@@ -676,145 +674,154 @@ export const register: Register = (on, options) => {
           ? 'Activé : ton message sera optimisé à l’envoi'
           : 'Désactivé : clique pour activer'
 
+    // Discussions : les widgets des conversations, au-dessus des autres mods.
+    const top = await discussionsBand($, e)
+
     if (e.surface === 'terminal') {
       const { Box, Button, Progress, Text } = $.ui.resolve(e)
       return (
-        <Box flexDirection="row" gap={1}>
-          <Text color={isOn ? ACCENT : undefined} dimColor={!isOn}>
-            {isOn ? '◉' : '○'}
-          </Text>
-          <Button key="optimiser" variant={isOn ? 'primary' : 'secondary'} hotkey="o" onPress={toggle}>
-            Optimiser
-          </Button>
-          <Button key="relayer" variant="secondary" hotkey="r" onPress={doRelay}>
-            Relayer
-          </Button>
-          <Button key="caveman" variant={isCaveman ? 'primary' : 'secondary'} hotkey="c" onPress={toggleCaveman}>
-            {isCaveman ? 'Caveman ●' : 'Caveman ○'}
-          </Button>
-          <Text dimColor>│</Text>
-          {hasLimits ? (
-            windows.map(x =>
-              x.left === null ? null : (
-                <Text key={x.key} wrap="truncate-end">
-                  <Text color={levelColor(x.left)}>{'▮'.repeat(Math.round(x.left / 20))}</Text>
-                  <Text dimColor>{'▯'.repeat(5 - Math.round(x.left / 20))}</Text>
-                  <Text bold color={levelColor(x.left)}> {x.left} %</Text>
-                  <Text dimColor> ↻{x.reset}</Text>
-                </Text>
-              ),
-            )
-          ) : (
-            <Text dimColor>Tokens : en attente</Text>
-          )}
-          {busy ? (
-            <Progress label={label(r)} value={r.progress} max={100} valueText={`${r.progress} %`} color={ACCENT} />
-          ) : (
-            <Text dimColor wrap="truncate-end">
-              {status}
+        <Box flexDirection="column">
+          {top}
+          <Box flexDirection="row" gap={1}>
+            <Text color={isOn ? ACCENT : undefined} dimColor={!isOn}>
+              {isOn ? '◉' : '○'}
             </Text>
-          )}
+            <Button key="optimiser" variant={isOn ? 'primary' : 'secondary'} hotkey="o" onPress={toggle}>
+              Optimiser
+            </Button>
+            <Button key="relayer" variant="secondary" hotkey="r" onPress={doRelay}>
+              Relayer
+            </Button>
+            <Button key="caveman" variant={isCaveman ? 'primary' : 'secondary'} hotkey="c" onPress={toggleCaveman}>
+              {isCaveman ? 'Caveman ●' : 'Caveman ○'}
+            </Button>
+            <Text dimColor>│</Text>
+            {hasLimits ? (
+              windows.map(x =>
+                x.left === null ? null : (
+                  <Text key={x.key} wrap="truncate-end">
+                    <Text color={levelColor(x.left)}>{'▮'.repeat(Math.round(x.left / 20))}</Text>
+                    <Text dimColor>{'▯'.repeat(5 - Math.round(x.left / 20))}</Text>
+                    <Text bold color={levelColor(x.left)}> {x.left} %</Text>
+                    <Text dimColor> ↻{x.reset}</Text>
+                  </Text>
+                ),
+              )
+            ) : (
+              <Text dimColor>Tokens : en attente</Text>
+            )}
+            {busy ? (
+              <Progress label={label(r)} value={r.progress} max={100} valueText={`${r.progress} %`} color={ACCENT} />
+            ) : (
+              <Text dimColor wrap="truncate-end">
+                {status}
+              </Text>
+            )}
+          </Box>
         </Box>
       )
     }
 
     const { Box, Button, Svg, Text } = $.ui.resolve(e)
     return (
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <Button key="optimiser" label={isOn ? 'Optimiser (activé)' : 'Optimiser (désactivé)'} plain onPress={toggle}>
+      <Box flexDirection="column" gap={1}>
+        {top}
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Button key="optimiser" label={isOn ? 'Optimiser (activé)' : 'Optimiser (désactivé)'} plain onPress={toggle}>
+            <Box
+              flexDirection="row"
+              alignItems="center"
+              gap={1}
+              paddingX={1}
+              flexShrink={0}
+              minWidth={cardWidth('Optimiser', 36)}
+              borderStyle="round"
+              borderColor={isOn ? ACCENT : ACCENT_SOFT}
+            >
+              <Svg
+                source={orb(busy ? r.progress : isOn ? 100 : 0, busy ? r.phase : 'repos', false)}
+                alt={busy ? `Optimisation : ${r.progress} %` : isOn ? 'Optimiser activé' : 'Optimiser désactivé'}
+                width={ICON_H}
+                height={ICON_H}
+              />
+              <Text bold color={isOn ? ACCENT : undefined} dimColor={!isOn}>
+                Optimiser
+              </Text>
+            </Box>
+          </Button>
+          <Button key="relayer" label="Relayer" plain onPress={doRelay}>
+            <Box
+              flexDirection="row"
+              alignItems="center"
+              gap={1}
+              paddingX={1}
+              flexShrink={0}
+              minWidth={cardWidth('Relayer', 36)}
+              borderStyle="round"
+              borderColor={ACCENT}
+            >
+              <Svg
+                source={orb(relaying ? rl.progress : 0, relaying ? 'reecriture' : 'repos', false, 'relay')}
+                alt={relaying ? 'Relais en cours' : 'Relayer'}
+                width={ICON_H}
+                height={ICON_H}
+              />
+              <Text bold color={ACCENT}>
+                Relayer
+              </Text>
+            </Box>
+          </Button>
+          <Button key="caveman" label={isCaveman ? 'Caveman (activé)' : 'Caveman (désactivé)'} plain onPress={toggleCaveman}>
+            <Box
+              flexDirection="row"
+              alignItems="center"
+              gap={1}
+              paddingX={1}
+              flexShrink={0}
+              minWidth={cardWidth('Caveman', 64)}
+              borderStyle="round"
+              borderColor={isCaveman ? ACCENT : ACCENT_SOFT}
+            >
+              <Svg
+                source={toggleSvg(isCaveman)}
+                alt={isCaveman ? 'Caveman activé' : 'Caveman désactivé'}
+                width={64}
+                height={ICON_H}
+              />
+              <Text bold color={isCaveman ? ACCENT : undefined} dimColor={!isCaveman}>
+                Caveman
+              </Text>
+            </Box>
+          </Button>
           <Box
+            key="tokens"
             flexDirection="row"
             alignItems="center"
-            gap={1}
             paddingX={1}
             flexShrink={0}
-            minWidth={cardWidth('Optimiser', 36)}
             borderStyle="round"
-            borderColor={isOn ? ACCENT : ACCENT_SOFT}
+            borderColor={ACCENT_SOFT}
           >
             <Svg
-              source={orb(busy ? r.progress : isOn ? 100 : 0, busy ? r.phase : 'repos', false)}
-              alt={busy ? `Optimisation : ${r.progress} %` : isOn ? 'Optimiser activé' : 'Optimiser désactivé'}
-              width={ICON_H}
+              key="tokens-jauges"
+              source={tokensSvg(windows)}
+              alt={
+                hasLimits
+                  ? windows
+                      .filter(x => x.left !== null)
+                      .map(x => `${x.name} : ${x.left} % restants, reset dans ${x.reset}`)
+                      .join(' ; ')
+                  : 'Tokens : en attente de la première réponse'
+              }
+              width={TOKENS_W}
               height={ICON_H}
             />
-            <Text bold color={isOn ? ACCENT : undefined} dimColor={!isOn}>
-              Optimiser
+          </Box>
+          <Box flexShrink={1} minWidth={0}>
+            <Text dimColor wrap="truncate-end">
+              {status}
             </Text>
           </Box>
-        </Button>
-        <Button key="relayer" label="Relayer" plain onPress={doRelay}>
-          <Box
-            flexDirection="row"
-            alignItems="center"
-            gap={1}
-            paddingX={1}
-            flexShrink={0}
-            minWidth={cardWidth('Relayer', 36)}
-            borderStyle="round"
-            borderColor={ACCENT}
-          >
-            <Svg
-              source={orb(relaying ? rl.progress : 0, relaying ? 'reecriture' : 'repos', false, 'relay')}
-              alt={relaying ? 'Relais en cours' : 'Relayer'}
-              width={ICON_H}
-              height={ICON_H}
-            />
-            <Text bold color={ACCENT}>
-              Relayer
-            </Text>
-          </Box>
-        </Button>
-        <Button key="caveman" label={isCaveman ? 'Caveman (activé)' : 'Caveman (désactivé)'} plain onPress={toggleCaveman}>
-          <Box
-            flexDirection="row"
-            alignItems="center"
-            gap={1}
-            paddingX={1}
-            flexShrink={0}
-            minWidth={cardWidth('Caveman', 64)}
-            borderStyle="round"
-            borderColor={isCaveman ? ACCENT : ACCENT_SOFT}
-          >
-            <Svg
-              source={toggleSvg(isCaveman)}
-              alt={isCaveman ? 'Caveman activé' : 'Caveman désactivé'}
-              width={64}
-              height={ICON_H}
-            />
-            <Text bold color={isCaveman ? ACCENT : undefined} dimColor={!isCaveman}>
-              Caveman
-            </Text>
-          </Box>
-        </Button>
-        <Box
-          key="tokens"
-          flexDirection="row"
-          alignItems="center"
-          paddingX={1}
-          flexShrink={0}
-          borderStyle="round"
-          borderColor={ACCENT_SOFT}
-        >
-          <Svg
-            key="tokens-jauges"
-            source={tokensSvg(windows)}
-            alt={
-              hasLimits
-                ? windows
-                    .filter(x => x.left !== null)
-                    .map(x => `${x.name} : ${x.left} % restants, reset dans ${x.reset}`)
-                    .join(' ; ')
-                : 'Tokens : en attente de la première réponse'
-            }
-            width={TOKENS_W}
-            height={ICON_H}
-          />
-        </Box>
-        <Box flexShrink={1} minWidth={0}>
-          <Text dimColor wrap="truncate-end">
-            {status}
-          </Text>
         </Box>
       </Box>
     )

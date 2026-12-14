@@ -60,27 +60,38 @@ Deux barres empilées, à droite de Caveman, qui montrent ce qui reste de tes li
 
 ## Discussions
 
-Une barre latérale qui liste tes discussions avec Claude et l'état de chacune. Elle s'ouvre au début de chaque session ; la commande `/discussions` la ferme ou la rouvre, et ce choix est retenu.
+Une barre horizontale de widgets, au-dessus des autres mods et de la zone de saisie : un widget par conversation Claude qui demande ton attention.
 
-- Chaque discussion montre une pastille de couleur, son titre, son état et l'heure de sa dernière activité (« il y a 5 min »).
-- En haut : le nombre de discussions actives, nouvelles et en attente.
-- Un clic sur le titre ouvre la discussion (lien `https://claude.ai/code/<id>`).
-- La liste est relue toutes les 10 secondes et à chaque changement d'état de la session en cours.
+- Chaque widget montre une icône d'état et le nom de la conversation, sur un fond teinté de la couleur de l'état, avec un bord de verre.
+- Deux widgets par ligne : la barre grandit en hauteur avec leur nombre (12 au plus). Sans conversation à montrer, elle disparaît.
+- Un clic sur le nom ouvre la conversation (lien `https://claude.ai/code/<id>`).
+- La liste est relue toutes les 10 secondes et à chaque changement d'état de la conversation en cours.
 
-**États**, du plus prioritaire au moins prioritaire :
+**États montrés**, du plus prioritaire au moins prioritaire :
 
-| État | Couleur | Règle |
-| --- | --- | --- |
-| Actif | bleu | Claude travaille en ce moment dans la discussion. |
-| Nouveau | vert | Claude ne travaille pas, et la discussion a une réponse que tu n'as pas encore lue. |
-| En attente | orange | Tout le reste : la discussion attend ton prochain message. La précision dit pourquoi : « attend ta réponse » (question ou permission), « terminée », « à relire » ou « erreur ». |
+| Couleur | Icône | État | Règle |
+| --- | --- | --- | --- |
+| orange `#d97757` (orange Claude) | « ! » | à toi | Claude attend ta réponse : une question ou une permission (`BLOCKED`). |
+| bleu `#257de0` (bleu de l'app Claude) | point | non lu | Claude a fini et tu n'as pas lu sa réponse (`unread`). |
+| gris `#8a8986` | anneau | travaille | Claude travaille en ce moment (`WORKING`). |
 
-La liste est triée par état, puis de la plus récente à la plus ancienne (30 au plus).
+**Masquées** : les conversations en attente de ton prochain message, les conversations lues ou terminées sans nouvelle réponse, et la conversation où tu te trouves.
 
-**Source des données** : l'outil `list_sessions` du serveur MCP `claude-code-remote`, que le mod appelle avec `$.mcp.call`. Il rend tes sessions Claude Code avec leur titre, leur état (`status_bucket` : `WORKING`, `BLOCKED`, `REVIEW_READY`, `COMPLETED`, `FAILED`), leur marque « non lu » (`unread`) et leurs dates.
-- Ce serveur existe dans les sessions Claude Code dans le cloud (app desktop, claude.ai/code). Il liste les discussions lancées depuis l'app desktop comme depuis le web.
-- Dans une session sans ce serveur (par exemple une session locale du terminal), la barre affiche « Liste indisponible » avec la raison.
-- L'API des mods n'offre pas de liste des sessions. L'outil de session de l'app desktop (`ccd_session_mgmt`) ne voit que les sessions lancées par la session en cours : il ne convient pas.
+**Source des données** : l'outil `list_sessions` du serveur MCP `claude-code-remote`, que le mod appelle avec `$.mcp.call`. Il rend tes sessions Claude Code avec leur titre, leur état (`status_bucket`), leur marque « non lu » (`unread`) et leurs dates.
+- Ce serveur existe dans les conversations Claude Code dans le cloud (app desktop, claude.ai/code). Il liste celles lancées depuis l'app desktop comme depuis le web.
+- Dans une session sans ce serveur (par exemple une session locale du terminal), la barre ne montre rien.
+
+### Installer le mod dans toutes les conversations
+
+Tes conversations de l'app desktop tournent dans ton environnement cloud. Son script de configuration, lancé au démarrage de chaque nouvelle conversation, installe le mod pour l'utilisateur, ce qui l'inscrit dans `~/.claude/settings.json` :
+
+```bash
+claude plugin marketplace add Mart1n-R0b1n/claude-mod-optimiser
+```
+
+```bash
+claude plugin install optimiser@claude-mod-optimiser --scope user
+```
 
 ## Installation
 
@@ -110,7 +121,7 @@ Le dépôt est privé. L'installation ne marche donc que pour les personnes qui 
 | `.claude-plugin/marketplace.json` | Permet l'installation avec `/plugin install` |
 | `hooks/hooks.json` | Déclare le module de hooks |
 | `hooks/register.tsx` | Code du mod : boutons, questions, réécriture, relais, Caveman, Token Usage |
-| `hooks/discussions.tsx` | Barre latérale Discussions : lecture des sessions, états, affichage |
+| `hooks/discussions.tsx` | Barre Discussions : lecture des sessions, états, widgets |
 | `types/index.d.ts` | Types de l'état du mod |
 | `tests/optimiser.test.tsx` | Tests (`claude plugin test .`) |
 | `tsconfig.json` | Configuration TypeScript |
