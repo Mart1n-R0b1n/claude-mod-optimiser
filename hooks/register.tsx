@@ -134,6 +134,14 @@ export const untilReset = (resetsAt: string | undefined, now: number) => {
   return `${Math.floor(h / 24)} j ${h % 24} h`
 }
 
+/**
+ * Largeur minimale d'une carte de bouton, en cellules (l'unité des Box).
+ * Le bureau mesure la carte avant d'appliquer la police du texte en gras :
+ * sans ce plancher, « Optimiser », « Relayer » et « Caveman » sont coupés à droite.
+ * Une cellule vaut environ 7 px ; on compte large (1,25 cellule par lettre en gras).
+ */
+const cardWidth = (label: string, svgPx: number) => Math.ceil(label.length * 1.25 + svgPx / 7 + 4)
+
 const levelColor = (left: number) => (left <= 15 ? DANGER : left <= 35 ? WARN : ACCENT)
 
 /** Dix segments de verre, remplis selon ce qui reste (planche D), en version compacte : 60 × 12. */
@@ -701,6 +709,7 @@ export const register: Register = on => {
             gap={1}
             paddingX={1}
             flexShrink={0}
+            minWidth={cardWidth('Optimiser', 36)}
             borderStyle="round"
             borderColor={isOn ? ACCENT : ACCENT_SOFT}
           >
@@ -722,6 +731,7 @@ export const register: Register = on => {
             gap={1}
             paddingX={1}
             flexShrink={0}
+            minWidth={cardWidth('Relayer', 36)}
             borderStyle="round"
             borderColor={ACCENT}
           >
@@ -743,6 +753,7 @@ export const register: Register = on => {
             gap={1}
             paddingX={1}
             flexShrink={0}
+            minWidth={cardWidth('Caveman', 48)}
             borderStyle="round"
             borderColor={isCaveman ? ACCENT : ACCENT_SOFT}
           >
