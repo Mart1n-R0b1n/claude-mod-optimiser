@@ -45,11 +45,12 @@ Un interrupteur de verre, à droite de Relayer. Quand il est activé, Claude ré
 
 ## Token Usage
 
-Deux jauges à segments, à droite de Caveman, qui montrent ce qui reste de tes limites d'utilisation :
-- **5 h** pour la séance de 5 heures, **7 j** pour la semaine ;
-- chaque jauge affiche 10 segments, le pourcentage restant et le temps avant le reset (`↻ 1 h 42`, `↻ 3 j 6 h`) ;
-- l'ensemble tient sur une seule ligne, à la hauteur des autres boutons, et ne se rétrécit jamais : c'est le texte d'état qui est coupé s'il manque de place (dans le terminal, chaque jauge compte 5 segments) ;
-- elle est bleue, puis orange sous 35 % restants, puis rouge sous 15 %.
+Deux barres empilées, à droite de Caveman, qui montrent ce qui reste de tes limites d'utilisation :
+- en haut la séance de 5 heures, en bas la semaine (le survol donne le nom de chaque barre) ;
+- chaque barre affiche le pourcentage restant et le temps avant le reset (`↻ 1 h 42`, `↻ 3 j 6 h`) ;
+- les quatre mods ont la même hauteur et la largeur juste nécessaire ; s'il manque de place, c'est le texte d'état qui est coupé ;
+- la barre est bleue, puis orange sous 35 % restants, puis rouge sous 15 % ;
+- dans le terminal, chaque barre compte 5 segments.
 
 **Source des données** : la fonction `$.session.usage().rateLimits` de Claude Code, avec les fenêtres `five_hour` et `seven_day` (part utilisée et heure du reset).
 - Les jauges se mettent à jour dès qu'une fenêtre bouge d'un point (`session.measure`).

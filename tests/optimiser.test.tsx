@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { tokensSvg } from '../hooks/register'
 
 const BAND = {
   plugin: 'optimiser',
@@ -240,9 +241,14 @@ test('Token Usage : en attente, puis les deux jauges avec % restant et reset', a
   const now = Date.now()
   const inMin = (m: number) => new Date(now + (m - 0.5) * 60_000).toISOString()
   on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface })
+  {
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await ui.find({ type: 'Text', text: /en attente/ })).toBeTruthy()
+    await ui.unmount()
+  }
+  {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'tokens' })).toBeTruthy()
     await ui.unmount()
   }
   await $.session.measure({
@@ -253,12 +259,17 @@ test('Token Usage : en attente, puis les deux jauges avec % restant et reset', a
     ],
     changed: ['rateLimits'],
   } as any)
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface })
-    expect(await ui.find({ type: 'Text', text: /38 %/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /71 %/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /1 h 42/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /3 j 6 h/ })).toBeTruthy()
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /38 %/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /71 %/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /1 h 42/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /3 j 6 h/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /5 h |7 j / })).toBeFalsy()
+  await ui.unmount()
+  const svg = tokensSvg([
+    { left: 38, reset: '1 h 42' },
+    { left: 71, reset: '3 j 6 h' },
+  ])
+  for (const t of ['38 %', '71 %', '↻ 1 h 42', '↻ 3 j 6 h', 'height="36"']) expect(svg).toContain(t)
+  expect(tokensSvg([{ left: null, reset: '—' }, { left: null, reset: '—' }])).toContain('en attente')
 })

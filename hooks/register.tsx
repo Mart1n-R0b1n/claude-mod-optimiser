@@ -135,31 +135,46 @@ export const untilReset = (resetsAt: string | undefined, now: number) => {
 }
 
 /**
- * Largeur minimale d'une carte de bouton, en cellules (l'unité des Box).
- * Le bureau mesure la carte avant d'appliquer la police du texte en gras :
- * sans ce plancher, « Optimiser », « Relayer » et « Caveman » sont coupés à droite.
- * Une cellule vaut environ 7 px ; on compte large (1,25 cellule par lettre en gras).
+ * Largeur minimale d'une carte de bouton, en cellules (l'unité des Box, environ 8 px).
+ * Le bureau mesure la carte avant d'appliquer la police en gras : sans ce plancher,
+ * les libellés sont coupés à droite. Une cellule par lettre suffit, sans laisser de vide.
  */
-const cardWidth = (label: string, svgPx: number) => Math.ceil(label.length * 1.25 + svgPx / 7 + 4)
+const cardWidth = (label: string, svgPx: number) => Math.ceil(label.length + svgPx / 8 + 3.5)
+
+/** Hauteur commune des images des quatre mods : toutes les cartes ont ainsi la même hauteur. */
+const ICON_H = 36
 
 const levelColor = (left: number) => (left <= 15 ? DANGER : left <= 35 ? WARN : ACCENT)
 
-/** Dix segments de verre, remplis selon ce qui reste (planche D), en version compacte : 60 × 12. */
-const segmentsSvg = (left: number) => {
-  const n = Math.round(left / 10)
-  const c = levelColor(left)
-  const light = left <= 15 ? '#ff9aa1' : left <= 35 ? '#ffd27a' : ACCENT_SOFT
-  const cells = Array.from({ length: 10 }, (_, i) => {
-    const x = 1 + i * 6
-    return i < n
-      ? `<rect x="${x}" y="1" width="4.5" height="10" rx="2" fill="url(#f)" filter="url(#g)"/><rect x="${x + 1}" y="2" width="2.5" height="2" rx="1" fill="#fff" opacity=".6"/>`
-      : `<rect x="${x}" y="1" width="4.5" height="10" rx="2" fill="${ACCENT}" fill-opacity=".12" stroke="${ACCENT}" stroke-opacity=".12" stroke-width=".6"/>`
-  }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="12" viewBox="0 0 60 12">
-<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${c}"/></linearGradient>
-<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation=".8" flood-color="${c}" flood-opacity=".6"/></filter></defs>
-${cells}
-</svg>`
+export type Gauge = { left: number | null; reset: string }
+
+const TOKENS_W = 262
+
+/**
+ * Les deux jauges dans une seule image de 262 × 36, à la hauteur des autres mods :
+ * la séance de 5 h en haut, la semaine en bas. Chaque ligne : barre de 150 × 10,
+ * pourcentage restant, temps avant le reset. Sans données : barres vides et « en attente ».
+ */
+export const tokensSvg = (rows: readonly Gauge[]) => {
+  const font = 'font-family="-apple-system, system-ui, Segoe UI, Helvetica, Arial, sans-serif"'
+  const body = rows
+    .map((g, i) => {
+      const y = 4 + i * 18
+      const track = `<rect x="1" y="${y}" width="150" height="10" rx="5" fill="${ACCENT}" fill-opacity=".14" stroke="${ACCENT}" stroke-opacity=".25" stroke-width=".8"/>`
+      if (g.left === null)
+        return track + (i === 0 ? `<text x="158" y="${y + 9}" ${font} font-size="11.5" fill="#8a8f98">en attente</text>` : '')
+      const c = levelColor(g.left)
+      const light = g.left <= 15 ? '#ff9aa1' : g.left <= 35 ? '#ffd27a' : ACCENT_SOFT
+      const w = Math.max(10, (150 * g.left) / 100)
+      return `${track}<defs><linearGradient id="f${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${c}"/></linearGradient></defs>
+<rect x="1" y="${y}" width="${w}" height="10" rx="5" fill="url(#f${i})" filter="url(#g${i})"/>
+<filter id="g${i}" x="-20%" y="-80%" width="140%" height="260%"><feDropShadow dx="0" dy="0" stdDeviation="1.2" flood-color="${c}" flood-opacity=".6"/></filter>
+<rect x="5" y="${y + 1.5}" width="${Math.max(0, w - 10)}" height="2.5" rx="1.25" fill="#fff" opacity=".55"/>
+<text x="158" y="${y + 9.5}" ${font} font-size="12" font-weight="700" fill="${c}">${g.left} %</text>
+<text x="${TOKENS_W - 1}" y="${y + 9.5}" ${font} font-size="11.5" fill="#8a8f98" text-anchor="end">↻ ${g.reset}</text>`
+    })
+    .join('\n')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${TOKENS_W}" height="${ICON_H}" viewBox="0 0 ${TOKENS_W} ${ICON_H}">${body}</svg>`
 }
 
 const RELAY_INSTRUCTIONS = `Rédige, en Markdown, le résumé de toute la conversation ci-dessus pour la reprendre de zéro dans une conversation vide, sans rien perdre d'important.
@@ -621,8 +636,8 @@ export const register: Register = on => {
     const lim = await read($, limits)
     const now = (await read($, tick)) || Date.now()
     const windows = [
-      { key: 'five', short: '5 h', name: 'séance de 5 h', w: lim.five },
-      { key: 'week', short: '7 j', name: 'semaine', w: lim.week },
+      { key: 'five', name: 'séance de 5 h', w: lim.five },
+      { key: 'week', name: 'semaine', w: lim.week },
     ].map(x => {
       const left = x.w ? Math.max(0, Math.min(100, Math.round(100 - x.w.percentUsed))) : null
       return { ...x, left, reset: untilReset(x.w?.resetsAt, now) }
@@ -677,7 +692,6 @@ export const register: Register = on => {
             windows.map(x =>
               x.left === null ? null : (
                 <Text key={x.key} wrap="truncate-end">
-                  <Text bold>{x.short} </Text>
                   <Text color={levelColor(x.left)}>{'▮'.repeat(Math.round(x.left / 20))}</Text>
                   <Text dimColor>{'▯'.repeat(5 - Math.round(x.left / 20))}</Text>
                   <Text bold color={levelColor(x.left)}> {x.left} %</Text>
@@ -716,8 +730,8 @@ export const register: Register = on => {
             <Svg
               source={orb(busy ? r.progress : isOn ? 100 : 0, busy ? r.phase : 'repos', false)}
               alt={busy ? `Optimisation : ${r.progress} %` : isOn ? 'Optimiser activé' : 'Optimiser désactivé'}
-              width={36}
-              height={36}
+              width={ICON_H}
+              height={ICON_H}
             />
             <Text bold color={isOn ? ACCENT : undefined} dimColor={!isOn}>
               Optimiser
@@ -738,8 +752,8 @@ export const register: Register = on => {
             <Svg
               source={orb(relaying ? rl.progress : 0, relaying ? 'reecriture' : 'repos', false, 'relay')}
               alt={relaying ? 'Relais en cours' : 'Relayer'}
-              width={36}
-              height={36}
+              width={ICON_H}
+              height={ICON_H}
             />
             <Text bold color={ACCENT}>
               Relayer
@@ -753,15 +767,15 @@ export const register: Register = on => {
             gap={1}
             paddingX={1}
             flexShrink={0}
-            minWidth={cardWidth('Caveman', 48)}
+            minWidth={cardWidth('Caveman', 64)}
             borderStyle="round"
             borderColor={isCaveman ? ACCENT : ACCENT_SOFT}
           >
             <Svg
               source={toggleSvg(isCaveman)}
               alt={isCaveman ? 'Caveman activé' : 'Caveman désactivé'}
-              width={48}
-              height={27}
+              width={64}
+              height={ICON_H}
             />
             <Text bold color={isCaveman ? ACCENT : undefined} dimColor={!isCaveman}>
               Caveman
@@ -772,39 +786,25 @@ export const register: Register = on => {
           key="tokens"
           flexDirection="row"
           alignItems="center"
-          gap={1}
           paddingX={1}
           flexShrink={0}
           borderStyle="round"
           borderColor={ACCENT_SOFT}
         >
-          {hasLimits ? (
-            windows.map(x =>
-              x.left === null ? null : (
-                <Box key={x.key} flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
-                  <Text bold dimColor wrap="truncate">
-                    {x.short}
-                  </Text>
-                  <Svg
-                    source={segmentsSvg(x.left)}
-                    alt={`${x.name} : ${x.left} % restants, reset dans ${x.reset}`}
-                    width={60}
-                    height={12}
-                  />
-                  <Text bold color={levelColor(x.left)} wrap="truncate">
-                    {x.left} %
-                  </Text>
-                  <Text dimColor wrap="truncate">
-                    ↻ {x.reset}
-                  </Text>
-                </Box>
-              ),
-            )
-          ) : (
-            <Text dimColor wrap="truncate">
-              Tokens : en attente
-            </Text>
-          )}
+          <Svg
+            key="tokens-jauges"
+            source={tokensSvg(windows)}
+            alt={
+              hasLimits
+                ? windows
+                    .filter(x => x.left !== null)
+                    .map(x => `${x.name} : ${x.left} % restants, reset dans ${x.reset}`)
+                    .join(' ; ')
+                : 'Tokens : en attente de la première réponse'
+            }
+            width={TOKENS_W}
+            height={ICON_H}
+          />
         </Box>
         <Box flexShrink={1} minWidth={0}>
           <Text dimColor wrap="truncate-end">
