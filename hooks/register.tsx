@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Limits, Phase, Relay, Run } from '../types'
+import { discussionsChanged, registerDiscussions, startDiscussions } from './discussions'
 
 // Palette reprise de liquid-glass.css (Mart1n-R0b1n/liquid-glass-ui).
 const ACCENT = '#2459e6' // --lg-accent (clair)
@@ -495,8 +496,11 @@ const SEND = 'Envoyer l’optimisé'
 const ORIGINAL = 'Envoyer l’original'
 const CANCEL = 'Annuler'
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // Discussions : barre latérale des discussions avec Claude (module à part).
+  registerDiscussions(on, options)
   on('session.start', async ($, e, next) => {
+    await startDiscussions($).catch(() => undefined)
     await $.command.register({
       name: 'optimiser',
       description: 'Optimise le texte donné en argument, ou active/désactive l’optimisation avant l’envoi',
@@ -545,6 +549,7 @@ export const register: Register = on => {
 
   // Déclenchement automatique : dès que la session est au repos au-delà de 400k tokens de contexte.
   on('session.state', async ($, e, next) => {
+    discussionsChanged($)
     const result = await next(e)
     // Après un échec, pas de nouvel essai auto avant le prochain message (évite une boucle).
     const last = await read($, relay).catch(() => IDLE_RELAY)

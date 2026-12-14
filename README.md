@@ -1,4 +1,4 @@
-# Optimiser, Relayer, Caveman & Token Usage : mod pour Claude Code
+# Optimiser, Relayer, Caveman, Token Usage & Discussions : mod pour Claude Code
 
 Ce mod ajoute deux boutons au-dessus de la zone de saisie de Claude Code. Leur style « Liquid Glass » reprend la charte de [liquid-glass-ui](https://github.com/Mart1n-R0b1n/liquid-glass-ui) : disque de verre, anneau bleu et lumière de progression.
 
@@ -58,6 +58,30 @@ Deux barres empilées, à droite de Caveman, qui montrent ce qui reste de tes li
 - Ce sont des pourcentages : Claude Code ne donne pas de nombre absolu de tokens.
 - Les données n'existent qu'avec un abonnement Claude, et après la première réponse de la session. Avant ça, le mod affiche « en attente ».
 
+## Discussions
+
+Une barre latérale qui liste tes discussions avec Claude et l'état de chacune. Elle s'ouvre au début de chaque session ; la commande `/discussions` la ferme ou la rouvre, et ce choix est retenu.
+
+- Chaque discussion montre une pastille de couleur, son titre, son état et l'heure de sa dernière activité (« il y a 5 min »).
+- En haut : le nombre de discussions actives, nouvelles et en attente.
+- Un clic sur le titre ouvre la discussion (lien `https://claude.ai/code/<id>`).
+- La liste est relue toutes les 10 secondes et à chaque changement d'état de la session en cours.
+
+**États**, du plus prioritaire au moins prioritaire :
+
+| État | Couleur | Règle |
+| --- | --- | --- |
+| Actif | bleu | Claude travaille en ce moment dans la discussion. |
+| Nouveau | vert | Claude ne travaille pas, et la discussion a une réponse que tu n'as pas encore lue. |
+| En attente | orange | Tout le reste : la discussion attend ton prochain message. La précision dit pourquoi : « attend ta réponse » (question ou permission), « terminée », « à relire » ou « erreur ». |
+
+La liste est triée par état, puis de la plus récente à la plus ancienne (30 au plus).
+
+**Source des données** : l'outil `list_sessions` du serveur MCP `claude-code-remote`, que le mod appelle avec `$.mcp.call`. Il rend tes sessions Claude Code avec leur titre, leur état (`status_bucket` : `WORKING`, `BLOCKED`, `REVIEW_READY`, `COMPLETED`, `FAILED`), leur marque « non lu » (`unread`) et leurs dates.
+- Ce serveur existe dans les sessions Claude Code dans le cloud (app desktop, claude.ai/code). Il liste les discussions lancées depuis l'app desktop comme depuis le web.
+- Dans une session sans ce serveur (par exemple une session locale du terminal), la barre affiche « Liste indisponible » avec la raison.
+- L'API des mods n'offre pas de liste des sessions. L'outil de session de l'app desktop (`ccd_session_mgmt`) ne voit que les sessions lancées par la session en cours : il ne convient pas.
+
 ## Installation
 
 Dans une session Claude Code, dans le terminal :
@@ -85,7 +109,8 @@ Le dépôt est privé. L'installation ne marche donc que pour les personnes qui 
 | `.claude-plugin/plugin.json` | Manifeste du mod |
 | `.claude-plugin/marketplace.json` | Permet l'installation avec `/plugin install` |
 | `hooks/hooks.json` | Déclare le module de hooks |
-| `hooks/register.tsx` | Code du mod : boutons, questions, réécriture, relais |
+| `hooks/register.tsx` | Code du mod : boutons, questions, réécriture, relais, Caveman, Token Usage |
+| `hooks/discussions.tsx` | Barre latérale Discussions : lecture des sessions, états, affichage |
 | `types/index.d.ts` | Types de l'état du mod |
 | `tests/optimiser.test.tsx` | Tests (`claude plugin test .`) |
 | `tsconfig.json` | Configuration TypeScript |
