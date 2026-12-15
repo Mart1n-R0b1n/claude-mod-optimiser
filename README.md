@@ -6,11 +6,16 @@ Ce mod ajoute deux boutons au-dessus de la zone de saisie de Claude Code. Leur s
 
 Ce bouton est un interrupteur, activé par défaut. Quand il est actif, chaque message que tu envoies passe d'abord par ces étapes :
 
-1. L'IA note de 0 à 100 à quel point ta demande est complète : objectif, contexte, contraintes, livrable attendu, critères de réussite.
-2. Tant que la note est sous 90, elle te pose des questions à choix (3 par série au plus, 4 séries au maximum). Tu peux aussi répondre librement.
-3. Le cercle bleu se remplit au fil des réponses, et une lumière marque la progression.
-4. Le prompt est réécrit en sections claires : **Objectif**, **Contexte**, **Exigences**, **Contraintes**, **Livrable attendu**, **Critères de réussite**.
-5. Tu choisis ensuite ce qui part : **Envoyer l'optimisé**, **Envoyer l'original** ou **Annuler**.
+1. **Lecture du contexte, avant toute question** :
+   - l'historique récent de la conversation (les 30 derniers messages) : objectif en cours, décisions, préférences ;
+   - le projet : fichiers du dépôt, langages comptés par extension, manifestes (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`, `pubspec.yaml`…) et début du `CLAUDE.md` ou du `README.md`.
+2. L'IA note de 0 à 100 à quel point ta demande est complète, en comptant ce qu'elle a déduit du contexte (langage, stack, fichiers, décisions).
+3. Seulement si la note est sous 80, elle pose les questions vraiment indispensables dont la réponse est introuvable dans le contexte : 2 par série au plus, 2 séries au maximum. Tu peux aussi répondre librement.
+   - Elle ne demande jamais le langage ou la stack s'ils se déduisent des fichiers.
+   - Une question déjà répondue n'est jamais reposée, ni dans la même optimisation ni aux messages suivants de la session (les réponses sont gardées et un filtre écarte les doublons).
+4. Le cercle bleu se remplit au fil des réponses, et une lumière marque la progression.
+5. Le prompt est réécrit en sections claires : **Objectif**, **Contexte**, **Exigences**, **Contraintes**, **Livrable attendu**, **Critères de réussite**.
+6. Tu choisis ensuite ce qui part : **Envoyer l'optimisé**, **Envoyer l'original** ou **Annuler**.
 
 Ne sont pas optimisés : les messages de moins de 20 caractères, les commandes `/…` et les messages envoyés pendant une réponse. Si le mod tombe en panne, ton message d'origine part tel quel.
 

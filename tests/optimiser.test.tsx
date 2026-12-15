@@ -79,6 +79,50 @@ test('« Envoyer l’original » garde le texte tapé', async ($, on) => {
   expect(sent).toEqual(['fais moi un site web pour moi'])
 })
 
+test('l’analyse lit l’historique et les fichiers du dépôt avant de poser des questions', async ($, on) => {
+  const prompts: string[] = []
+  const asked: string[] = []
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'On travaille sur l’écran de connexion.', toolUses: [] }] }))
+  on('session.repo', () => ({ value: null }))
+  on('fs.list', (_: unknown, e: any) => ({
+    value: !e.path.endsWith('/src') ? [{ name: 'package.json', kind: 'file', size: 10, mtimeMs: 0, isLink: false }, { name: 'src', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }]
+      : [{ name: 'App.tsx', kind: 'file', size: 10, mtimeMs: 0, isLink: false }],
+  }))
+  on('fs.read', (_: unknown, e: any) => ({ value: e.path.endsWith('package.json') ? '{"dependencies":{"react-native":"0.76"}}' : '' }))
+  on('model.complete', (_: unknown, e: any) => {
+    prompts.push(e.prompt)
+    const text = e.system?.includes('réorganises')
+      ? JSON.stringify({ prompt: OPTIMISED })
+      : JSON.stringify({ completude: 92, deduit: ['Projet React Native en TypeScript'], questions: [] })
+    return { value: { isAnswered: true, usage, text } }
+  })
+  fakeAsk(on, 'Envoyer l’optimisé', asked)
+  on('ui.log', () => ({ value: undefined }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.prompt.submit({ text: 'ajoute la validation du formulaire', wait: false, origin: { kind: 'composer' } } as any)
+  expect(prompts[0]).toContain('écran de connexion')
+  expect(prompts[0]).toContain('TypeScript (React)')
+  expect(prompts[0]).toContain('react-native')
+  expect(prompts[1]).toContain('Projet React Native en TypeScript')
+  expect(asked).toEqual(['Quel message veux-tu envoyer ?'])
+})
+
+test('une question déjà répondue n’est jamais reposée, même au message suivant', async ($, on) => {
+  const asked: string[] = []
+  on('model.complete', (_: unknown, e: any) => {
+    const text = e.system?.includes('réorganises')
+      ? JSON.stringify({ prompt: OPTIMISED })
+      : JSON.stringify({ completude: 40, deduit: [], questions: [{ question: 'Quel type de site ?', header: 'Type', options: ['Portfolio', 'Boutique'] }] })
+    return { value: { isAnswered: true, usage, text } }
+  })
+  fakeAsk(on, 'Envoyer l’optimisé', asked)
+  on('ui.log', () => ({ value: undefined }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.prompt.submit({ text: 'fais moi un site web pour moi', wait: false, origin: { kind: 'composer' } } as any)
+  await $.prompt.submit({ text: 'ajoute une page de contact au site', wait: false, origin: { kind: 'composer' } } as any)
+  expect(asked.filter(q => q === 'Quel type de site ?').length).toBe(1)
+})
+
 test('un message court passe sans questions', async ($, on) => {
   let calls = 0
   const sent: string[] = []

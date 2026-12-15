@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Limits, Phase, Relay, Run } from '../types'
+import type { Limits, Phase, QA, Relay, Run } from '../types'
+import { gatherContext, type Context } from './context'
 import { discussionsBand, discussionsChanged, startDiscussions } from './discussions'
 
 // Palette reprise de liquid-glass.css (Mart1n-R0b1n/liquid-glass-ui).
@@ -10,14 +11,19 @@ const ACCENT_SOFT = '#7aa3ff' // --lg-accent (sombre)
 const INK = '#12213d' // --lg-ink
 
 const MODEL = 'sonnet'
-const MAX_ROUNDS = 4
-const MAX_QUESTIONS_PER_ROUND = 3
-const READY_AT = 90
+// Peu de questions : le contexte (historique + dépôt) est lu d'abord, seules les vraies lacunes sont demandées.
+const MAX_ROUNDS = 2
+const MAX_QUESTIONS_PER_ROUND = 2
+const READY_AT = 80
 
 const IDLE: Run = { phase: 'repos', progress: 0, asked: 0, note: '' }
 const run = atom({ plugin: 'optimiser', key: 'run' } as const, IDLE, {
   shape: 'run-1',
 })
+
+// Réponses déjà données dans cette session : jamais reposées aux optimisations suivantes.
+const MEMO_MAX = 30
+const memo = atom({ plugin: 'optimiser', key: 'answers' } as const, [] as QA[], { shape: 'answers-1' })
 
 // Mode « avant l'envoi » : actif, chaque message envoyé est optimisé avant de partir.
 const armed = atom({ plugin: 'optimiser', key: 'armed' } as const, true)
@@ -194,15 +200,15 @@ const isBusy = (phase: Phase) =>
   phase === 'analyse' || phase === 'questions' || phase === 'reecriture'
 
 type Question = { question: string; header: string; options: string[] }
-type Analysis = { completude: number; questions: Question[] }
-type QA = { question: string; answer: string }
+type Analysis = { completude: number; deduit?: string[]; questions: Question[] }
 
 const ANALYSIS_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['completude', 'questions'],
+  required: ['completude', 'deduit', 'questions'],
   properties: {
     completude: { type: 'integer' },
+    deduit: { type: 'array', items: { type: 'string' } },
     questions: {
       type: 'array',
       items: {
@@ -227,17 +233,24 @@ const REWRITE_SCHEMA = {
 }
 
 const ANALYSIS_SYSTEM = `Tu es un expert en rédaction de prompts pour un assistant de code et de rédaction.
-On te donne le brouillon d'un utilisateur et les réponses qu'il a déjà données.
-1. Estime "completude" (0 à 100) : à quel point l'assistant aurait TOUTES les informations pour faire exactement ce que veut l'utilisateur, sans deviner (objectif, contexte, contraintes, format/livrable attendu, critères de réussite, périmètre).
-2. Si completude < ${READY_AT}, propose au plus ${MAX_QUESTIONS_PER_ROUND} questions, les plus utiles d'abord, jamais une question déjà posée ni dont la réponse est déjà dans le brouillon.
-   - "question" : courte, se termine par "?".
-   - "header" : 1 ou 2 mots, 12 caractères max.
-   - "options" : 2 à 4 réponses probables, courtes (l'utilisateur peut aussi taper sa propre réponse).
-3. Si completude >= ${READY_AT}, renvoie "questions": [].
-Écris dans la langue du brouillon. Réponds uniquement en JSON : {"completude": number, "questions": [{"question","header","options"}]}.`
+On te donne, dans cet ordre : l'historique récent de la conversation, un résumé du projet (fichiers du dépôt, langages, stack), les réponses que l'utilisateur a déjà données, puis son nouveau brouillon.
+
+Méthode : comprends d'abord le contexte, ne pose des questions qu'en dernier recours.
+1. Lis l'historique : objectif en cours, décisions, préférences, fichiers et choix déjà évoqués. Le brouillon est souvent la suite de cette conversation.
+2. Lis le projet : langage, framework, outils de build et de test, structure. Ne demande jamais le langage, la stack ou l'outillage s'ils se déduisent des fichiers.
+3. Remplis "deduit" : les faits utiles tirés de l'historique et du projet (ex. "Projet TypeScript / React Native", "Fichier concerné : src/app.tsx"), courts, sans rien inventer.
+4. Estime "completude" (0 à 100) en comptant le brouillon ET tout ce qui est déduit : l'assistant pourrait-il faire ce que veut l'utilisateur sans deviner l'essentiel ? Un détail qu'un développeur compétent peut trancher seul par un choix raisonnable ne fait pas baisser la note.
+5. Si completude < ${READY_AT}, pose au plus ${MAX_QUESTIONS_PER_ROUND} questions, uniquement celles dont la réponse est indispensable ET introuvable dans le brouillon, l'historique, le projet ou les réponses déjà données.
+   - Ne repose jamais une question déjà posée ou déjà répondue, même formulée autrement.
+   - Pas de question de confort (ton, format, niveau de détail, tests, documentation) sauf si le brouillon en dépend vraiment.
+   - Moins il y a de questions, mieux c'est : zéro question est la bonne réponse quand le contexte suffit.
+   - "question" : courte, se termine par "?". "header" : 1 ou 2 mots, 12 caractères max. "options" : 2 à 4 réponses probables et courtes, tirées du contexte quand c'est possible.
+6. Si completude >= ${READY_AT}, renvoie "questions": [].
+Écris dans la langue du brouillon. Réponds uniquement en JSON : {"completude": number, "deduit": [string], "questions": [{"question","header","options"}]}.`
 
 const REWRITE_SYSTEM = `Tu réorganises le brouillon d'un utilisateur en un prompt clair et complet, prêt à être envoyé à un assistant.
-- Intègre toutes les réponses aux questions. N'invente aucun fait ni exigence.
+- Intègre toutes les réponses aux questions et les faits déduits du contexte (historique, projet) quand ils sont utiles à la tâche. N'invente aucun fait ni exigence.
+- Ne recopie pas l'historique : l'assistant le voit déjà. Mentionne seulement ce qui précise la demande (langage, fichiers, décisions prises).
 - Garde la langue du brouillon et le tutoiement/vouvoiement de l'utilisateur.
 - Structure en Markdown court avec, seulement si pertinentes, ces sections : **Objectif**, **Contexte**, **Exigences**, **Contraintes**, **Livrable attendu**, **Critères de réussite**.
 - Reste concis : pas de politesse, pas de méta-commentaire.
@@ -253,11 +266,24 @@ const parseJson = <T,>(text: string): T | null => {
   }
 }
 
-const describe = (draft: string, qa: QA[]) =>
-  `<brouillon>\n${draft}\n</brouillon>\n` +
-  (qa.length === 0
-    ? '<reponses>aucune</reponses>'
-    : `<reponses>\n${qa.map(x => `- ${x.question}\n  → ${x.answer}`).join('\n')}\n</reponses>`)
+const block = (tag: string, body: string, empty: string) => `<${tag}>\n${body.trim() || empty}\n</${tag}>\n`
+
+const describe = (draft: string, qa: QA[], ctx: Context, deduced: string[] = []) =>
+  block('historique', ctx.history, 'aucun (début de conversation)') +
+  block('projet', ctx.project, 'inconnu (aucun fichier lisible)') +
+  (deduced.length ? block('deduit', deduced.map(x => `- ${x}`).join('\n'), '') : '') +
+  block('reponses', qa.map(x => `- ${x.question}\n  → ${x.answer}`).join('\n'), 'aucune') +
+  `<brouillon>\n${draft}\n</brouillon>`
+
+/** Forme normalisée d'une question, pour reconnaître une question déjà posée. */
+const norm = (q: string) =>
+  q
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
 
@@ -328,14 +354,20 @@ async function improve($: EngineInterface, draft: string): Promise<{ text: strin
   const set = (patch: Partial<Run>) => update($, run, r => ({ ...r, ...patch }))
   await update($, run, () => ({ ...IDLE, phase: 'analyse', progress: 3 }))
 
-  const qa: QA[] = []
+  // Contexte lu avant toute question : historique de la conversation et fichiers du dépôt.
+  const ctx = await gatherContext($).catch((): Context => ({ history: '', project: '' }))
+  const earlier = await read($, memo).catch(() => [] as QA[])
+  const qa: QA[] = [...earlier]
+  const fresh: QA[] = []
+  const seen = new Set(earlier.map(x => norm(x.question)))
+  let deduced: string[] = []
   let isStopped = false
 
   for (let round = 0; round < MAX_ROUNDS && !isStopped; round++) {
     const r = await $.model.complete({
       model: MODEL,
       system: ANALYSIS_SYSTEM,
-      prompt: describe(draft, qa),
+      prompt: describe(draft, qa, ctx),
       schema: ANALYSIS_SCHEMA,
       maxTokens: 1500,
       effort: 'low',
@@ -352,7 +384,11 @@ async function improve($: EngineInterface, draft: string): Promise<{ text: strin
     // La progression ne recule jamais : le cercle se remplit au fil des réponses.
     const progress = Math.max((await read($, run)).progress, clamp(analysis.completude))
     await set({ progress })
-    const questions = (analysis.questions ?? []).slice(0, MAX_QUESTIONS_PER_ROUND)
+    if (Array.isArray(analysis.deduit)) deduced = analysis.deduit.filter(x => typeof x === 'string' && x.trim())
+    // Filet de sécurité : une question déjà posée (dans ce tour ou avant) n'est jamais reposée.
+    const questions = (analysis.questions ?? [])
+      .filter(q => q && typeof q.question === 'string' && q.question.trim() && !seen.has(norm(q.question)))
+      .slice(0, MAX_QUESTIONS_PER_ROUND)
     if (analysis.completude >= READY_AT || questions.length === 0) break
 
     await set({ phase: 'questions' })
@@ -366,6 +402,8 @@ async function improve($: EngineInterface, draft: string): Promise<{ text: strin
           header: (q.header || 'Précision').slice(0, 12),
         })
         qa.push({ question: text, answer })
+        fresh.push({ question: text, answer })
+        seen.add(norm(text))
         const done = await read($, run)
         await set({ asked: done.asked + 1, progress: Math.min(89, done.progress + 4) })
       } catch {
@@ -377,11 +415,13 @@ async function improve($: EngineInterface, draft: string): Promise<{ text: strin
     await set({ phase: 'analyse' })
   }
 
+  if (fresh.length) await update($, memo, prev => [...prev, ...fresh].slice(-MEMO_MAX)).catch(() => undefined)
+
   await set({ phase: 'reecriture', progress: Math.max((await read($, run)).progress, 92) })
   const w = await $.model.complete({
     model: MODEL,
     system: REWRITE_SYSTEM,
-    prompt: describe(draft, qa),
+    prompt: describe(draft, qa, ctx, deduced),
     schema: REWRITE_SCHEMA,
     maxTokens: 4000,
   })
@@ -391,7 +431,7 @@ async function improve($: EngineInterface, draft: string): Promise<{ text: strin
     return null
   }
   await set({ phase: 'pret', progress: 100 })
-  return { text: rewritten, answers: qa.length }
+  return { text: rewritten, answers: fresh.length }
 }
 
 // Relayer : résumé .md par l'IA → fichier .md + conversation vidée où seul le .md reste.

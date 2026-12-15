@@ -9,6 +9,9 @@ export type Run = {
   note: string
 }
 
+/** Une question posée par Optimiser et la réponse de l'utilisateur. */
+export type QA = { question: string; answer: string }
+
 export type Relay = {
   phase: 'repos' | 'resume' | 'pret' | 'erreur'
   note: string
@@ -33,6 +36,6 @@ export type Discussions = { items: Discussion[]; error: string | null; at: numbe
 
 declare module 'claude-code' {
   interface PluginState {
-    optimiser: { run: Shaped<Run>; armed: boolean; relay: Shaped<Relay>; caveman: boolean; limits: Shaped<Limits>; tick: number; discussions: Shaped<Discussions> }
+    optimiser: { run: Shaped<Run>; answers: Shaped<QA[]>; armed: boolean; relay: Shaped<Relay>; caveman: boolean; limits: Shaped<Limits>; tick: number; discussions: Shaped<Discussions> }
   }
 }
