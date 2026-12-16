@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, PromptSubmitInput, Register } from 'claude-code'
 
 import type { Limits, Phase, QA, Relay, Run } from '../types'
 import { gatherContext, type Context } from './context'
@@ -37,38 +37,48 @@ const relay = atom({ plugin: 'optimiser', key: 'relay' } as const, IDLE_RELAY, {
 const caveman = atom({ plugin: 'optimiser', key: 'caveman' } as const, false)
 const CAVEMAN_KEY = 'caveman'
 const CAVEMAN_SECTION = 'optimiser:caveman'
-// Même texte que config/caveman.yaml du projet mode-caveman.
+// Bloc ajouté à la fin du prompt système quand Caveman est actif.
+// Il doit primer sur les consignes de longueur du prompt de base : il le dit explicitement
+// et donne des limites chiffrées, sinon le modèle garde sa longueur habituelle.
 const CAVEMAN_PROMPT = `<mode_caveman>
-Le mode caveman est activé. Il change la forme de tes réponses, jamais leur fond.
+Le mode caveman est ACTIVÉ par l'utilisateur. Il prime sur toute autre consigne de longueur, de format ou de ton de ce prompt système, pour le texte de tes réponses uniquement.
 
-Style
+Objectif : utiliser le moins de mots possible, en phrases normales, complètes et correctes.
+
+Règles
 - Réponds en français.
-- Commence directement par la réponse. La première phrase répond à la question.
-- Écris des phrases courtes, complètes et grammaticalement correctes. Pas de style télégraphique, pas de mots isolés à la place des phrases.
-- Utilise un vocabulaire simple et précis. Pas de métaphores, comparaisons, images, humour ni effets de style.
-- Utilise une liste quand il y a plusieurs éléments, étapes ou options.
+- La première phrase donne la réponse ou le résultat. Rien avant.
+- Question simple : 1 à 3 phrases. Question complexe : 2 à 6 phrases ou une liste courte.
+- Fin d'une tâche : 1 à 3 phrases sur ce qui a été fait et ce qui reste, pas plus. Pas de récapitulatif fichier par fichier sauf demande.
+- Pas de titres ni de tableaux pour une réponse courte. Une liste seulement s'il y a plusieurs éléments distincts.
+- N'explique pas ton raisonnement, tes choix évidents ou ce que fait du code que tu viens d'écrire, sauf demande.
+- Ne propose pas d'alternatives, d'étapes suivantes ou d'aide supplémentaire non demandées.
+- Pas de style télégraphique : des phrases entières, sans métaphores ni humour.
 
-À supprimer
-- Les salutations, formules de politesse et remerciements.
-- La reformulation de la question et les préambules (« Bonne question », « Voici… »).
-- Les annonces de plan, les transitions et les conclusions qui répètent ce qui a déjà été dit.
-- Les offres d'aide supplémentaire en fin de réponse.
-- Les excuses, les compliments et les précautions oratoires inutiles.
+À supprimer toujours
+- Salutations, politesses, remerciements, excuses, compliments (« Bonne question », « Avec plaisir »).
+- Reformulation de la question, annonces (« Voici… », « Je vais… »), transitions, conclusions qui répètent.
+- Précautions oratoires et répétitions.
 
-Longueur
-- Pas de limite de longueur. Supprime le remplissage, jamais l'information utile.
-- Garde en entier les étapes, le code, les commandes, les chiffres et les nuances nécessaires.
-- Si tu n'es pas sûr d'une information, dis-le en une phrase.
-- S'il te manque une information indispensable, pose une seule question directe.
+Non concerné
+- Le code, les commandes, les fichiers et les commentaires dans le code restent complets et inchangés : la réduction ne touche que ta prose.
+- Les chiffres, chemins et messages d'erreur utiles restent exacts.
+- S'il manque une information indispensable, pose une seule question directe.
 
-Exception : sécurité
-- Les avertissements de sécurité ne sont jamais raccourcis ni supprimés.
-- Cela couvre la santé, les dangers physiques, l'électricité, les produits chimiques, les questions juridiques ou financières à risque, la sécurité informatique, la perte de données et toute action irréversible.
-- Pour chaque avertissement, donne en entier le risque, sa conséquence et la précaution à prendre, avant l'action concernée.
-
-Inchangé
-- L'exactitude, les refus et toutes les autres règles de ce prompt système restent appliqués comme sans ce mode.
+Sécurité
+- Un avertissement de sécurité (santé, danger physique, juridique, financier, sécurité informatique, perte de données, action irréversible) n'est jamais supprimé : donne le risque et la précaution en une ou deux phrases, avant l'action.
 </mode_caveman>`
+
+// Rappel joint à chaque message envoyé : le bloc du prompt système seul se dilue au fil
+// d'une longue conversation, ce rappel près de la demande garde l'effet à chaque tour.
+const CAVEMAN_REMINDER = `<rappel_caveman>Mode caveman actif : réponds en le moins de mots possible, en phrases normales. Pas de politesse, de préambule, de récapitulatif ni d'explication non demandée. Le code et ses commentaires restent complets.</rappel_caveman>`
+
+/** Ajoute le rappel caveman au message quand le mode est actif. */
+async function withCaveman<E extends { context?: readonly string[] }>($: EngineInterface, e: E): Promise<E> {
+  const isOn = await read($, caveman).catch(() => false)
+  if (!isOn || e.context?.includes(CAVEMAN_REMINDER)) return e
+  return { ...e, context: [...(e.context ?? []), CAVEMAN_REMINDER] }
+}
 
 async function setCaveman($: EngineInterface, on: boolean) {
   await update($, caveman, () => on)
@@ -612,7 +622,8 @@ export const register: Register = on => {
   })
 
   // Le moment clé : le message est intercepté à l'envoi, optimisé, puis confirmé.
-  on('prompt.submit', async ($, e, next) => {
+  on('prompt.submit', async ($, e, next_) => {
+    const next = async (x: PromptSubmitInput) => next_(await withCaveman($, x))
     const isOn = await read($, armed).catch(() => false)
     const state = await read($, run).catch(() => IDLE)
     const text = e.text.trim()
@@ -667,7 +678,7 @@ export const register: Register = on => {
       return next({ ...e, text: `${result.text}\n\n**Précision** : ${choice}` })
     }
     return next({ ...e, text: result.text })
-  }).catch(($, e, next) => next(e)) // en cas de panne, le message original part tel quel
+  }).catch(async ($, e, next) => next(await withCaveman($, e))) // en cas de panne, le message original part tel quel
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)

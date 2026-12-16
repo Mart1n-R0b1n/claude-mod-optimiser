@@ -267,9 +267,24 @@ test('Caveman : le bouton active le mode, l’enregistre et ajoute le bloc au pr
     ;({ sections } = await $.prompt.compose(COMPOSE))
     const isOn = surface === 'terminal'
     expect(sections.some(x => x.id === 'optimiser:caveman')).toBe(isOn)
-    if (isOn) expect(sections.at(-1)?.text).toContain('avertissements de sécurité ne sont jamais raccourcis')
+    if (isOn) expect(sections.at(-1)?.text).toContain('prime sur toute autre consigne de longueur')
   }
   expect(stored).toEqual([true, false])
+})
+
+test('Caveman : chaque message envoyé porte le rappel de concision, seulement quand le mode est actif', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', (_: unknown, e: any) => {
+    contexts.push(e.context)
+    return { text: e.text }
+  })
+  await $.prompt.submit({ text: 'ok', wait: false, origin: { kind: 'composer' } } as any)
+  await $.command.run({ command: 'caveman', args: '' } as any)
+  await $.prompt.submit({ text: 'ok', wait: false, origin: { kind: 'composer' } } as any)
+  expect(contexts[0] ?? []).not.toContainEqual(expect.stringContaining('rappel_caveman'))
+  expect(contexts[1]).toContainEqual(expect.stringContaining('Mode caveman actif'))
 })
 
 test('Caveman : l’état enregistré est repris au début d’une session', async ($, on) => {

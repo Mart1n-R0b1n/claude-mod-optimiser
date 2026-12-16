@@ -39,12 +39,14 @@ Les deux boutons font des appels au modèle (Sonnet), qui comptent dans le coût
 
 ## Caveman
 
-Un interrupteur de verre, à droite de Relayer. Quand il est activé, Claude répond directement à l'essentiel.
-- Ses phrases sont courtes et grammaticalement correctes, sans style imagé.
-- Il supprime les politesses, les préambules et les conclusions qui se répètent.
-- Il n'y a pas de limite de longueur : seul le remplissage disparaît, jamais l'information.
-- Les avertissements de sécurité restent toujours complets : risque, conséquence et précaution.
-- Le bloc `<mode_caveman>` est ajouté à la fin du prompt système à chaque requête, et retiré dès qu'on désactive le mode.
+Un interrupteur de verre, à droite de Relayer. Quand il est activé, Claude répond avec le moins de mots possible, en phrases normales.
+- La réponse vient en première phrase : 1 à 3 phrases pour une question simple, 1 à 3 phrases de bilan en fin de tâche.
+- Il supprime les politesses, les préambules, les récapitulatifs et les explications non demandées.
+- Le code, les commandes et les commentaires dans le code ne sont pas raccourcis : seule la prose l'est.
+- Les avertissements de sécurité restent toujours là (risque et précaution, en une ou deux phrases).
+- Deux mécanismes :
+  - le bloc `<mode_caveman>` est ajouté à la fin du prompt système à chaque requête, et dit explicitement qu'il prime sur les consignes de longueur du prompt de base ;
+  - un court rappel `<rappel_caveman>` est joint, invisible, à chaque message envoyé, pour que l'effet ne s'efface pas dans une longue conversation.
 - L'état est gardé d'une session à l'autre (stockage du mod, `$.store`).
 - La commande équivalente est `/caveman`. Dans le terminal, le raccourci est `c`.
 
